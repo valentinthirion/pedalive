@@ -20,3 +20,14 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 pytest
 ```
+
+Démonstration en console (Ctrl+C pour arrêter) :
+
+```bash
+python -m pedalive.console --sim                          # sans matériel
+python -m serial.tools.list_ports                          # trouver le port du Pico
+python -m pedalive.console --port /dev/cu.usbmodem1101     # avec le Pico
+python -m pedalive.console --sim --developpements 6 6 5,5 4  # développement par vélo (m/tour)
+```
+
+Format des données série : [docs/protocole-serie.md](docs/protocole-serie.md).
