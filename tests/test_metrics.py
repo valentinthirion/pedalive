@@ -35,3 +35,67 @@ def test_rollout_is_configurable():
     bike = Bike(rollout_m=4.5)
     bike.add(0, 0); bike.add(1000, 2)
     assert bike.distance_m() == 9.0
+
+
+def pedal(bike, rpm, duration_s, t0_ms=0, c0=0):
+    """Send one sample every 100 ms at constant cadence. Return the final (t_ms, count)."""
+    t, c = t0_ms, c0
+    for i in range(int(duration_s * 10) + 1):
+        t = t0_ms + i * 100
+        c = c0 + int(rpm * (t - t0_ms) / 60_000)
+        bike.add(t, c)
+    return t, c
+
+
+def test_cadence_60_gives_21_6_kmh():
+    bike = Bike(rollout_m=6.0)
+    pedal(bike, 60, 10)
+    assert bike.cadence_rpm() == pytest.approx(60, abs=2)
+    assert bike.speed_kmh() == pytest.approx(21.6, abs=0.8)
+
+
+def test_cadence_90():
+    bike = Bike()
+    pedal(bike, 90, 10)
+    assert bike.cadence_rpm() == pytest.approx(90, abs=3)
+
+
+def test_speed_depends_on_rollout():
+    bike = Bike(rollout_m=3.0)
+    pedal(bike, 60, 10)
+    assert bike.speed_kmh() == pytest.approx(10.8, abs=0.4)
+
+
+def test_bike_never_pedalled():
+    bike = Bike()
+    assert bike.cadence_rpm() == 0
+    bike.add(0, 0); bike.add(100, 0)
+    assert bike.cadence_rpm() == 0
+
+
+def test_single_pulse_gives_zero():
+    bike = Bike()
+    bike.add(0, 0); bike.add(100, 1)
+    assert bike.cadence_rpm() == 0
+
+
+def test_stopping_cadence_drops_then_reaches_zero():
+    bike = Bike()
+    t, c = pedal(bike, 60, 10)
+    bike.add(t + 2000, c)                 # 2 s without a new revolution
+    assert bike.cadence_rpm() <= 31
+    bike.add(t + 3100, c)                 # more than 3 s
+    assert bike.cadence_rpm() == 0
+
+
+def test_cadence_after_pico_reboot():
+    bike = Bike()
+    pedal(bike, 60, 10, t0_ms=50_000)
+    pedal(bike, 80, 10, t0_ms=0)          # t_ms restarted from 0
+    assert bike.cadence_rpm() == pytest.approx(80, abs=3)
+
+
+def test_duplicate_timestamp_does_not_crash():
+    bike = Bike()
+    bike.add(0, 0); bike.add(100, 1); bike.add(100, 2)
+    assert bike.cadence_rpm() == 0

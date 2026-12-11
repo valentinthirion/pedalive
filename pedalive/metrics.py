@@ -1,5 +1,7 @@
 """Per-bike metrics computed from the Pico's cumulative pulse counts."""
 
+from collections import deque
+
 
 class Bike:
     """One bike: revolutions, distance, cadence and virtual speed.
@@ -14,6 +16,8 @@ class Bike:
         self.revs = 0
         self._last_t_ms: int | None = None
         self._last_count = 0
+        # (t_ms, revs) at each sample where the count went up.
+        self._pulses: deque[tuple[int, int]] = deque()
 
     def add(self, t_ms: int, count: int) -> None:
         if self._last_t_ms is None:
@@ -22,10 +26,42 @@ class Bike:
             return
         if count < self._last_count or t_ms < self._last_t_ms:
             delta = count  # Pico rebooted: its counter restarted from 0.
+            self._pulses.clear()  # old timestamps are no longer comparable
         else:
             delta = count - self._last_count
         self.revs += delta
         self._last_t_ms, self._last_count = t_ms, count
+        if delta > 0:
+            self._pulses.append((t_ms, self.revs))
+        self._drop_old_pulses()
+
+    def _drop_old_pulses(self) -> None:
+        oldest = self._last_t_ms - self.window_s * 1000
+        while self._pulses and self._pulses[0][0] < oldest:
+            self._pulses.popleft()
+
+    def cadence_rpm(self) -> float:
+        """Cadence from the time between pulses in the sliding window.
+
+        With one pulse per revolution, counting pulses over 5 s would only
+        give 12 rpm steps; timing them is much finer.
+        """
+        if len(self._pulses) < 2:
+            return 0.0
+        (t_first, revs_first), (t_last, revs_last) = self._pulses[0], self._pulses[-1]
+        if t_last == t_first:  # duplicate timestamp
+            return 0.0
+        elapsed = self._last_t_ms - t_last
+        if elapsed > self.stop_s * 1000:
+            return 0.0
+        cadence = 60_000 * (revs_last - revs_first) / (t_last - t_first)
+        if elapsed > 0:
+            # The next revolution is late: the rider is slowing down.
+            cadence = min(cadence, 60_000 / elapsed)
+        return cadence
+
+    def speed_kmh(self) -> float:
+        return self.cadence_rpm() * self.rollout_m * 60 / 1000
 
     def distance_m(self) -> float:
         return self.revs * self.rollout_m
