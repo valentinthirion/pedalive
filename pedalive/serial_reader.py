@@ -28,9 +28,13 @@ def serial_lines(
         conn = None
         try:
             conn = open_port(port)
+            # Right after opening we may land mid-line ("15300,..." read as
+            # "300,..."), which would look like a Pico reboot: drop it.
+            conn.readline()
             while True:
                 raw = conn.readline()
-                if raw:  # empty bytes = read timeout
+                # Empty = read timeout; no newline = partial line cut by the timeout.
+                if raw.endswith(b"\n"):
                     yield raw.decode("ascii", errors="replace")
         except OSError:
             print(f"Port série {port} indisponible, nouvel essai dans {retry_s:g} s", file=sys.stderr)

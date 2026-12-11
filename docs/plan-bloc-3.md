@@ -52,7 +52,9 @@ t_ms,c1,c2,c3,c4
 - `c1..c4` : nombre **cumulé** d'impulsions de chaque vélo depuis le démarrage, entier ≥ 0.
 - Compteurs cumulés plutôt que deltas : une ligne perdue ne fait perdre aucun tour.
 - Toute ligne qui ne respecte pas ce format (bannière MicroPython, ligne tronquée, ligne vide) est ignorée.
-- Si `t_ms` ou un compteur diminue, le Pico a redémarré : on repart des nouvelles valeurs sans perdre la distance déjà acquise.
+- Si `t_ms` diminue, le Pico a redémarré : on repart des nouvelles valeurs sans perdre la distance déjà acquise.
+- Si un compteur diminue alors que `t_ms` augmente, la ligne est corrompue : elle est ignorée.
+- Côté serveur, la première ligne lue après l'ouverture du port et toute ligne sans `\n` final sont ignorées (lignes coupées).
 
 ## Points de vigilance (Review Focus)
 
@@ -186,10 +188,10 @@ git commit -m "feat: format de ligne série t_ms,c1,c2,c3,c4"
   - `Velo.tours: int` (tours cumulés depuis la création de l'objet)
   - `Velo.distance_m() -> float` = `tours × developpement_m`
 
-Règles de `ajouter` :
+Règles de `ajouter` (corrigées après relecture finale) :
 - Premier appel : mémorise `t_ms` et `compteur` comme référence, `tours` reste 0 (un Pico déjà allumé envoie des compteurs non nuls : ils ne comptent pas).
 - Appels suivants : `delta = compteur − compteur_precedent`.
-- Si `compteur < compteur_precedent` ou `t_ms < t_ms_precedent` (redémarrage) : `delta = compteur` (le nouveau compteur part de 0).
+- Si `t_ms < t_ms_precedent` (redémarrage) : `delta = compteur` (le nouveau compteur part de 0). Si seul le compteur diminue : échantillon ignoré (ligne corrompue).
 - `tours += delta`.
 
 - [ ] **Étape 1 : écrire les tests qui échouent**

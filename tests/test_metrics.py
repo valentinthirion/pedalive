@@ -129,3 +129,10 @@ def test_bikes_reject_wrong_number_of_rollouts():
 def test_bikes_reject_invalid_number(number):
     with pytest.raises(IndexError):
         Bikes()[number]
+
+
+def test_count_drop_without_time_drop_is_ignored():
+    # A corrupted count (1234 read as 124) is not a reboot: t_ms kept going up.
+    bike = Bike()
+    bike.add(0, 0); bike.add(1000, 1234); bike.add(1100, 124); bike.add(1200, 1235)
+    assert bike.revs == 1235

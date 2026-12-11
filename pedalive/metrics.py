@@ -27,9 +27,13 @@ class Bike:
             # A Pico already running sends non-zero counts: they do not count.
             self._last_t_ms, self._last_count = t_ms, count
             return
-        if count < self._last_count or t_ms < self._last_t_ms:
-            delta = count  # Pico rebooted: its counter restarted from 0.
+        if t_ms < self._last_t_ms:
+            # Pico rebooted: uptime and counter restarted from 0.
+            delta = count
             self._pulses.clear()  # old timestamps are no longer comparable
+        elif count < self._last_count:
+            # Time went on but the count dropped: corrupted line, not a reboot.
+            return
         else:
             delta = count - self._last_count
         self.revs += delta
