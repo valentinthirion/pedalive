@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pedalive"
+version = "0.1.0"
+description = "Relais vélo caritatif en direct : capteurs, calculs, régie et grand écran."
+requires-python = ">=3.11"
+dependencies = ["pyserial>=3.5"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["pedalive"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
