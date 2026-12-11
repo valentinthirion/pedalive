@@ -2,6 +2,9 @@
 
 from collections import deque
 
+from pedalive import NUM_BIKES
+from pedalive.protocol import Sample
+
 
 class Bike:
     """One bike: revolutions, distance, cadence and virtual speed.
@@ -65,3 +68,36 @@ class Bike:
 
     def distance_m(self) -> float:
         return self.revs * self.rollout_m
+
+
+class Bikes:
+    """The 4 bikes, numbered 1 to 4 as on the bikes themselves."""
+
+    def __init__(self, rollouts_m: list[float] | None = None):
+        if rollouts_m is None:
+            rollouts_m = [6.0] * NUM_BIKES
+        if len(rollouts_m) != NUM_BIKES:
+            raise ValueError(f"expected {NUM_BIKES} rollouts, got {len(rollouts_m)}")
+        self._bikes = [Bike(rollout_m=r) for r in rollouts_m]
+
+    def add(self, sample: Sample) -> None:
+        for bike, count in zip(self._bikes, sample.counts):
+            bike.add(sample.t_ms, count)
+
+    def __getitem__(self, number: int) -> Bike:
+        if not 1 <= number <= NUM_BIKES:
+            raise IndexError(f"bike number must be 1 to {NUM_BIKES}, got {number}")
+        return self._bikes[number - 1]
+
+    def snapshot(self) -> list[dict]:
+        """Current values of every bike, rounded to 1 decimal (for display and WebSocket)."""
+        return [
+            {
+                "number": n,
+                "revs": bike.revs,
+                "cadence_rpm": round(bike.cadence_rpm(), 1),
+                "speed_kmh": round(bike.speed_kmh(), 1),
+                "distance_m": round(bike.distance_m(), 1),
+            }
+            for n, bike in enumerate(self._bikes, start=1)
+        ]

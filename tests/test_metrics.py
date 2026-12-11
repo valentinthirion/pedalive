@@ -1,6 +1,7 @@
 import pytest
 
-from pedalive.metrics import Bike
+from pedalive.metrics import Bike, Bikes
+from pedalive.protocol import Sample
 
 
 def test_first_sample_is_the_reference():
@@ -99,3 +100,32 @@ def test_duplicate_timestamp_does_not_crash():
     bike = Bike()
     bike.add(0, 0); bike.add(100, 1); bike.add(100, 2)
     assert bike.cadence_rpm() == 0
+
+
+def test_bikes_dispatch_counts():
+    bikes = Bikes([6.0, 6.0, 5.0, 4.0])
+    bikes.add(Sample(0, (0, 0, 0, 0)))
+    bikes.add(Sample(1000, (1, 2, 3, 0)))
+    assert [bikes[n].revs for n in (1, 2, 3, 4)] == [1, 2, 3, 0]
+    assert bikes[3].distance_m() == 15.0
+
+
+def test_bikes_snapshot():
+    bikes = Bikes()
+    bikes.add(Sample(0, (0, 0, 0, 0)))
+    bikes.add(Sample(1000, (2, 0, 0, 0)))
+    snap = bikes.snapshot()
+    assert len(snap) == 4
+    assert snap[0] == {"number": 1, "revs": 2, "cadence_rpm": 0.0,
+                       "speed_kmh": 0.0, "distance_m": 12.0}
+
+
+def test_bikes_reject_wrong_number_of_rollouts():
+    with pytest.raises(ValueError):
+        Bikes([6.0, 6.0])
+
+
+@pytest.mark.parametrize("number", [0, 5])
+def test_bikes_reject_invalid_number(number):
+    with pytest.raises(IndexError):
+        Bikes()[number]
