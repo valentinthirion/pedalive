@@ -34,6 +34,7 @@
 6. **Course :** la préparer arrête les relais en cours sur les vélos choisis et réserve ces vélos (plus d'attribution automatique). Les relais de course préparés partent tous ensemble au clic « Départ », pas au premier tour. En course par équipes, l'animateur change de coureur en arrêtant le relais puis en attribuant le suivant de l'équipe au même vélo ; ce nouveau relais part au premier tour. Les relais de course n'ont pas de limite de durée. À l'arrivée, les vélos retournent à la file.
 7. **Égalité dans une course** (deux vélos dépassent la cible au même tick) : la plus grande distance gagne, puis le plus petit numéro de vélo.
 8. **Flux capteurs interrompu** (point différé du bloc 3) : si aucune ligne n'arrive pendant 3 s (horloge du Mac), l'état diffusé affiche cadence et vitesse à 0.
+9. **Changement de coureur** (ajouté après relecture finale) : quand un relais vient de se terminer sur un vélo, le relais suivant ne peut démarrer qu'après 3 s sans tour de pédale, pour que les derniers tours du coureur précédent ne lancent pas le chrono du suivant. Sur un vélo libre depuis plus longtemps, il démarre au premier tour. La vitesse max d'un relais n'est retenue qu'après 5 s de relais (fenêtre de cadence). Une personne attribuée à un vélo réservé par une course, mais pas encore partie, retourne en tête de file.
 
 ## Points de vigilance (Review Focus)
 

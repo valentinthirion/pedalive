@@ -142,3 +142,21 @@ def test_background_loop_assigns_bikes(live):
         register(client, "Alice")
         time.sleep(0.3)
         assert client.get("/api/state").json()["bikes"][0]["name"] == "Alice"
+
+
+def test_relay_routes_wait_for_the_sensor_lock(client, live, running_event):
+    """Routes that read the bikes must not run while the reader thread updates them."""
+    import threading
+    pid = register(client, "Alice", enqueue=False)
+    result = {}
+
+    def call():
+        result["r"] = client.post("/api/relays", json={"participant_id": pid, "bike_number": 1})
+
+    with live.lock:
+        thread = threading.Thread(target=call)
+        thread.start()
+        thread.join(0.3)
+        assert thread.is_alive()
+    thread.join(5)
+    assert result["r"].status_code == 200

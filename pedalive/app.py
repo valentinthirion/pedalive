@@ -96,7 +96,8 @@ OK = {"ok": True}
 
 def create_app(live: Live, tick_s: float = 0.5) -> FastAPI:
     # Every route is async: it runs on the event loop thread, so SQLite is
-    # never used from two threads at once.
+    # never used from two threads at once. Routes that change relays or races
+    # read the bikes, so they take live.lock like the sensor reader thread.
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async def tick_loop():
@@ -177,7 +178,8 @@ def create_app(live: Live, tick_s: float = 0.5) -> FastAPI:
     async def create_participant(body: ParticipantIn):
         pid = store.create_participant(conn, event_id(), body.name, body.category_id, body.team_id)
         if body.enqueue:
-            live.relays.enqueue(pid)
+            with live.lock:
+                live.relays.enqueue(pid)
         return {"id": pid}
 
     # --- Bikes ------------------------------------------------------------
@@ -202,26 +204,31 @@ def create_app(live: Live, tick_s: float = 0.5) -> FastAPI:
 
     @app.post("/api/queue")
     async def enqueue(body: QueueIn):
-        live.relays.enqueue(body.participant_id)
+        with live.lock:
+            live.relays.enqueue(body.participant_id)
         return OK
 
     @app.delete("/api/queue/{pid}")
     async def dequeue(pid: int):
-        live.relays.dequeue(pid)
+        with live.lock:
+            live.relays.dequeue(pid)
         return OK
 
     @app.post("/api/relays")
     async def assign(body: RelayIn):
-        return {"id": live.relays.assign(body.participant_id, body.bike_number)}
+        with live.lock:
+            return {"id": live.relays.assign(body.participant_id, body.bike_number)}
 
     @app.post("/api/relays/{rid}/extend")
     async def extend(rid: int, body: ExtendIn | None = None):
-        live.relays.extend(rid, (body or ExtendIn()).seconds)
+        with live.lock:
+            live.relays.extend(rid, (body or ExtendIn()).seconds)
         return OK
 
     @app.post("/api/relays/{rid}/stop")
     async def stop(rid: int):
-        live.relays.stop(rid)
+        with live.lock:
+            live.relays.stop(rid)
         return OK
 
     # --- Races ------------------------------------------------------------
@@ -233,16 +240,19 @@ def create_app(live: Live, tick_s: float = 0.5) -> FastAPI:
     @app.post("/api/races")
     async def prepare_race(body: RaceIn):
         entries = [e.model_dump() for e in body.entries]
-        return {"id": live.races.prepare(body.kind, body.target_m, entries)}
+        with live.lock:
+            return {"id": live.races.prepare(body.kind, body.target_m, entries)}
 
     @app.post("/api/races/start")
     async def start_race():
-        live.races.start()
+        with live.lock:
+            live.races.start()
         return OK
 
     @app.post("/api/races/cancel")
     async def cancel_race():
-        live.races.cancel()
+        with live.lock:
+            live.races.cancel()
         return OK
 
     # --- Live state -------------------------------------------------------

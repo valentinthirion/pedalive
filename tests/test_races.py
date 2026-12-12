@@ -149,3 +149,26 @@ def test_cancel_keeps_distance_already_ridden(races, manager, make_participant, 
 def test_cancel_without_race(races):
     with pytest.raises(ValueError, match="Aucune course"):
         races.cancel()
+
+
+def test_same_participant_twice_rejected_without_side_effect(races, manager, make_participant, conn):
+    a = make_participant("Alice")
+    with pytest.raises(ValueError, match="Participant en double"):
+        races.prepare("individual", 60, [{"bike_number": 1, "participant_id": a},
+                                         {"bike_number": 2, "participant_id": a}])
+    assert conn.execute("SELECT COUNT(*) FROM races").fetchone()[0] == 0
+    assert manager.reserved == {} and manager.open_relays() == {}
+
+
+def test_same_team_twice_rejected(races, two_teams):
+    a, _, _ = two_teams
+    with pytest.raises(ValueError, match="Équipe en double"):
+        races.prepare("team", 60, [{"bike_number": 1, "team_id": a}, {"bike_number": 2, "team_id": a}])
+
+
+def test_waiting_rider_on_race_bike_goes_back_to_queue_head(races, manager, make_participant):
+    hugo, ines = make_participant("Hugo"), make_participant("Inès")
+    manager.enqueue(hugo); manager.tick()            # Hugo assigned to bike 1, not started
+    manager.enqueue(ines)
+    races.prepare("individual", *duel(make_participant))
+    assert [q["name"] for q in manager.queue()] == ["Hugo", "Inès"]

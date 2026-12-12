@@ -23,7 +23,7 @@ class Live:
         self.relays = RelayManager(conn, self.bikes, clock)
         self.races = RaceManager(conn, self.relays, clock)
         # The reader thread writes to bikes; the server loop reads them.
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self._last_line: float | None = None
 
     def feed(self, line: str) -> None:

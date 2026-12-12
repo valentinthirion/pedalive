@@ -26,6 +26,11 @@ class RelayManager:
         self._last_revs: dict[int, int] = {
             r["id"]: bikes[r["bike_number"]].revs for r in self.open_relays().values()
         }
+        # Assigned relays allowed to start: the bike has been seen idle since the
+        # assignment, so the previous rider's last strokes do not start it.
+        self._armed: set[int] = set()
+        # Bikes whose relay just ended: the rider may still be on them.
+        self._just_freed: set[int] = set()
 
     # --- Queue ------------------------------------------------------------
 
@@ -38,6 +43,15 @@ class RelayManager:
             raise ValueError("Déjà sur un vélo")
         self.conn.execute("INSERT INTO queue (event_id, participant_id) VALUES (?, ?)",
                           (event["id"], participant_id))
+        self.conn.commit()
+
+    def enqueue_first(self, participant_id: int) -> None:
+        """Put a participant back at the head of the queue (they lost their bike to a race)."""
+        event = store.active_event(self.conn)
+        self.conn.execute(
+            "INSERT INTO queue (id, event_id, participant_id)"
+            " VALUES ((SELECT COALESCE(MIN(id), 1) - 1 FROM queue), ?, ?)",
+            (event["id"], participant_id))
         self.conn.commit()
 
     def dequeue(self, participant_id: int) -> None:
@@ -79,6 +93,9 @@ class RelayManager:
         self.conn.commit()
         # Revolutions made before the assignment do not count.
         self._last_revs[relay_id] = self.bikes[bike_number].revs
+        if bike_number not in self._just_freed or self.bikes[bike_number].cadence_rpm() == 0:
+            self._armed.add(relay_id)
+        self._just_freed.discard(bike_number)
         return relay_id
 
     def extend(self, relay_id: int, seconds: int = 60) -> None:
@@ -96,7 +113,9 @@ class RelayManager:
             self.conn.execute("DELETE FROM relays WHERE id = ?", (relay_id,))
         else:
             self.conn.execute("UPDATE relays SET ended_at = ? WHERE id = ?", (now, relay_id))
+            self._just_freed.add(relay["bike_number"])
         self._last_revs.pop(relay_id, None)
+        self._armed.discard(relay_id)
         self.conn.commit()
 
     def start_now(self, relay_id: int) -> None:
@@ -127,6 +146,7 @@ class RelayManager:
                     and now - relay["started_at"] >= relay["planned_s"]):
                 self.conn.execute("UPDATE relays SET ended_at = ? WHERE id = ?", (now, relay["id"]))
                 self._last_revs.pop(relay["id"], None)
+                self._just_freed.add(relay["bike_number"])
         self.conn.commit()
         if store.is_running(event, now):
             self._auto_assign()
@@ -143,16 +163,26 @@ class RelayManager:
                 # Pedalling before the race start does not count.
                 self._last_revs[relay["id"]] = bike.revs
                 return
+            if relay["race_id"] is None and relay["id"] not in self._armed:
+                # Changeover: wait until the previous rider has stopped pedalling.
+                self._last_revs[relay["id"]] = bike.revs
+                if bike.cadence_rpm() == 0:
+                    self._armed.add(relay["id"])
+                return
             if delta <= 0:
                 return
+            self._armed.discard(relay["id"])
             started_at = now  # first pedal stroke: the relay starts, this revolution counts
         self._last_revs[relay["id"]] = bike.revs
         revs = relay["revs"] + delta
         # Distance grows with the rollout in force for each revolution,
         # so changing the rollout never rewrites distance already ridden.
         distance_m = relay["distance_m"] + delta * bike.rollout_m
-        max_speed = max(relay["max_speed_kmh"], bike.speed_kmh())
         elapsed_s = now - started_at
+        max_speed = relay["max_speed_kmh"]
+        if elapsed_s >= bike.window_s:
+            # Before that, the cadence window may still hold the previous rider's pulses.
+            max_speed = max(max_speed, bike.speed_kmh())
         avg_cadence = revs / (elapsed_s / 60) if elapsed_s > 0 else 0.0
         self.conn.execute(
             "UPDATE relays SET started_at = ?, revs = ?, distance_m = ?, max_speed_kmh = ?,"

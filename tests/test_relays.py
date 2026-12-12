@@ -164,3 +164,37 @@ def test_server_restart_resumes_open_relays(conn, clock, make_participant, manag
     restarted = RelayManager(conn, new_bikes, clock)
     new_pico.pedal(1, revs=5); restarted.tick()
     assert restarted.open_relays()[1]["distance_m"] == 90.0
+
+
+def test_changeover_next_relay_waits_until_bike_is_idle(manager, make_participant, pico, clock, conn):
+    """A keeps pedalling after the end of their relay: B's relay must not start on A's strokes."""
+    riders = [make_participant(n) for n in ("A", "X", "Y", "Z", "B")]
+    for p in riders:
+        manager.enqueue(p)
+    manager.tick()                                  # A on bike 1, B waits
+    for _ in range(300):                            # A pedals 60 rpm for 300 s
+        pico.pedal(1); clock.advance(1)
+        for _ in range(9):
+            pico.pedal(1, revs=0)
+        manager.tick()
+    for _ in range(3):                              # A keeps going after the end
+        clock.advance(100); pico.pedal(1); manager.tick()
+    b_relay = manager.open_relays()[1]
+    assert b_relay["participant_id"] == riders[4] and b_relay["started_at"] is None
+    for _ in range(40):                             # bike idle 4 s (40 lines, 100 ms each)
+        pico.pedal(1, revs=0)
+    manager.tick()
+    pico.pedal(1); manager.tick()                   # B's first stroke
+    b_relay = manager.open_relays()[1]
+    assert b_relay["started_at"] is not None and b_relay["revs"] == 1
+    assert b_relay["max_speed_kmh"] == 0
+
+
+def test_rider_already_pedalling_on_free_bike_starts_at_next_stroke(manager, make_participant, pico):
+    for _ in range(20):                             # someone pedals a free bike, 60 rpm
+        pico.pedal(1)
+        for _ in range(9):
+            pico.pedal(1, revs=0)
+    manager.assign(make_participant("Alice"), 1)
+    pico.pedal(1); manager.tick()
+    assert manager.open_relays()[1]["started_at"] is not None

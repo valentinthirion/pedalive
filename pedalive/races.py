@@ -52,10 +52,16 @@ class RaceManager:
             [(race_id, e["bike_number"], e.get("participant_id"), e.get("team_id")) for e in entries])
         self.conn.commit()
         open_relays = self.relays.open_relays()
+        bumped = []  # assigned but not started: they get their place back
         for number in bike_numbers:
             if number in open_relays:
-                self.relays.stop(open_relays[number]["id"])
+                relay = open_relays[number]
+                self.relays.stop(relay["id"])
+                if relay["started_at"] is None and relay["race_id"] is None:
+                    bumped.append(relay["participant_id"])
             self.relays.reserved[number] = race_id
+        for participant_id in reversed(bumped):
+            self.relays.enqueue_first(participant_id)
         if kind == "individual":
             for entry in entries:
                 self.relays.assign(entry["participant_id"], entry["bike_number"])
@@ -115,6 +121,10 @@ class RaceManager:
     # --- Internals --------------------------------------------------------
 
     def _check_entries(self, kind: str, entries: list[dict], event: dict, bike_numbers: list[int]) -> None:
+        key = "participant_id" if kind == "individual" else "team_id"
+        ids = [e.get(key) for e in entries]
+        if len(set(ids)) != len(ids):
+            raise ValueError("Participant en double" if kind == "individual" else "Équipe en double")
         open_relays = self.relays.open_relays()
         for entry in entries:
             if kind == "individual":
