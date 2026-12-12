@@ -21,7 +21,11 @@ class RelayManager:
         # Bikes reserved by a race: bike number -> race id.
         self.reserved: dict[int, int] = {}
         # Bike revolutions already counted for each unfinished relay.
-        self._last_revs: dict[int, int] = {}
+        # After a server restart, a new Bikes object only counts revolutions
+        # from now on: open relays resume from their stored distance.
+        self._last_revs: dict[int, int] = {
+            r["id"]: bikes[r["bike_number"]].revs for r in self.open_relays().values()
+        }
 
     # --- Queue ------------------------------------------------------------
 
@@ -75,6 +79,24 @@ class RelayManager:
         self._last_revs[relay_id] = self.bikes[bike_number].revs
         return relay_id
 
+    def extend(self, relay_id: int, seconds: int = 60) -> None:
+        self._open_relay(relay_id)
+        self.conn.execute("UPDATE relays SET planned_s = planned_s + ? WHERE id = ?", (seconds, relay_id))
+        self.conn.commit()
+
+    def stop(self, relay_id: int) -> None:
+        """Finish a running relay now, or cancel one that has not started."""
+        relay = self._open_relay(relay_id)
+        now = self.clock()
+        self._update(relay, now)  # count the last revolutions first
+        relay = self._open_relay(relay_id)
+        if relay["started_at"] is None:
+            self.conn.execute("DELETE FROM relays WHERE id = ?", (relay_id,))
+        else:
+            self.conn.execute("UPDATE relays SET ended_at = ? WHERE id = ?", (now, relay_id))
+        self._last_revs.pop(relay_id, None)
+        self.conn.commit()
+
     def open_relays(self) -> dict[int, dict]:
         rows = self.conn.execute(
             "SELECT r.*, p.name FROM relays r JOIN participants p ON p.id = r.participant_id"
@@ -90,6 +112,12 @@ class RelayManager:
         now = self.clock()
         for relay in self.open_relays().values():
             self._update(relay, now)
+        self.conn.commit()
+        for relay in self.open_relays().values():
+            if (relay["race_id"] is None and relay["started_at"] is not None
+                    and now - relay["started_at"] >= relay["planned_s"]):
+                self.conn.execute("UPDATE relays SET ended_at = ? WHERE id = ?", (now, relay["id"]))
+                self._last_revs.pop(relay["id"], None)
         self.conn.commit()
         if store.is_running(event, now):
             self._auto_assign()
@@ -127,6 +155,16 @@ class RelayManager:
             if not waiting:
                 return
             self.assign(waiting[0]["participant_id"], number)
+
+    def _open_relay(self, relay_id: int) -> dict:
+        row = self.conn.execute(
+            "SELECT r.*, p.name FROM relays r JOIN participants p ON p.id = r.participant_id"
+            " WHERE r.id = ?", (relay_id,)).fetchone()
+        if row is None:
+            raise ValueError("Relais introuvable")
+        if row["ended_at"] is not None:
+            raise ValueError("Relais terminé")
+        return dict(row)
 
     def _check_participant(self, participant_id: int, event: dict) -> None:
         if store.get_participant(self.conn, participant_id)["event_id"] != event["id"]:
