@@ -1,8 +1,11 @@
 """HTTP API for the control page, plus the live state."""
 
+import asyncio
 import datetime
+import logging
+from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -68,6 +71,18 @@ class ExtendIn(BaseModel):
     seconds: int = 60
 
 
+class RaceEntryIn(BaseModel):
+    bike_number: int
+    participant_id: int | None = None
+    team_id: int | None = None
+
+
+class RaceIn(BaseModel):
+    kind: str  # checked by RaceManager, for a French error message
+    target_m: float
+    entries: list[RaceEntryIn]
+
+
 def _fields(model: BaseModel) -> dict:
     """Only the fields the client sent; dates as AAAA-MM-JJ text."""
     fields = model.model_dump(exclude_unset=True)
@@ -82,7 +97,21 @@ OK = {"ok": True}
 def create_app(live: Live, tick_s: float = 0.5) -> FastAPI:
     # Every route is async: it runs on the event loop thread, so SQLite is
     # never used from two threads at once.
-    app = FastAPI(title="PédaLive")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        async def tick_loop():
+            while True:
+                try:
+                    live.tick()
+                except Exception:  # keep the event going whatever happens
+                    logging.exception("tick failed")
+                await asyncio.sleep(tick_s)
+
+        task = asyncio.create_task(tick_loop())
+        yield
+        task.cancel()
+
+    app = FastAPI(title="PédaLive", lifespan=lifespan)
     conn = live.conn
 
     @app.exception_handler(ValueError)
@@ -195,10 +224,41 @@ def create_app(live: Live, tick_s: float = 0.5) -> FastAPI:
         live.relays.stop(rid)
         return OK
 
+    # --- Races ------------------------------------------------------------
+
+    @app.get("/api/races")
+    async def list_races():
+        return live.races.history()
+
+    @app.post("/api/races")
+    async def prepare_race(body: RaceIn):
+        entries = [e.model_dump() for e in body.entries]
+        return {"id": live.races.prepare(body.kind, body.target_m, entries)}
+
+    @app.post("/api/races/start")
+    async def start_race():
+        live.races.start()
+        return OK
+
+    @app.post("/api/races/cancel")
+    async def cancel_race():
+        live.races.cancel()
+        return OK
+
     # --- Live state -------------------------------------------------------
 
     @app.get("/api/state")
     async def state():
         return live.state()
+
+    @app.websocket("/ws")
+    async def ws(websocket: WebSocket):
+        await websocket.accept()
+        try:
+            while True:
+                await websocket.send_json(live.state())
+                await asyncio.sleep(tick_s)
+        except WebSocketDisconnect:
+            pass
 
     return app

@@ -31,3 +31,15 @@ python -m pedalive.console --sim --developpements 6 6 5,5 4  # développement pa
 ```
 
 Format des données série : [docs/protocole-serie.md](docs/protocole-serie.md).
+
+## Lancer le serveur
+
+```bash
+python -m pedalive --sim                                   # sans matériel
+python -m pedalive --port /dev/cu.usbmodem1101             # avec le Pico
+python -m pedalive --sim --host 0.0.0.0                     # régie accessible depuis un autre appareil
+```
+
+- Documentation de l'API : http://127.0.0.1:8000/docs
+- État en direct : `GET /api/state` ou WebSocket `ws://127.0.0.1:8000/ws` (toutes les 0,5 s)
+- Les données sont dans `pedalive.db` (option `--db` pour un autre fichier).

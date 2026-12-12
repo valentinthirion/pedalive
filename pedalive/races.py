@@ -91,6 +91,15 @@ class RaceManager:
             winner = min(finishers, key=lambda e: (-e["distance_m"], e["bike_number"]))
             self._finish(race, winner["bike_number"])
 
+    def history(self) -> list[dict]:
+        """Races of the active event, with entries and distances."""
+        event = store.active_event(self.conn)
+        races = [dict(r) for r in self.conn.execute(
+            "SELECT * FROM races WHERE event_id = ? ORDER BY id", (event["id"],))]
+        for race in races:
+            race["entries"] = self._entries(race["id"])
+        return races
+
     def current(self) -> dict | None:
         race = self._open_race()
         if race is None:

@@ -98,3 +98,47 @@ def test_manual_assign_extend_and_stop_relay(client, running_event):
     assert client.post(f"/api/relays/{rid}/extend", json={}).status_code == 200
     assert client.post(f"/api/relays/{rid}/stop").status_code == 200
     assert client.post(f"/api/relays/{rid}/stop").json()["detail"] == "Relais introuvable"
+
+
+def duel_body(client):
+    a, b = register(client, "Alice", enqueue=False), register(client, "Bob", enqueue=False)
+    return {"kind": "individual", "target_m": 500,
+            "entries": [{"bike_number": 1, "participant_id": a}, {"bike_number": 2, "participant_id": b}]}
+
+
+def test_race_flow_via_api(client, running_event):
+    r = client.post("/api/races", json=duel_body(client))
+    assert r.status_code == 200, r.text
+    assert client.post("/api/races/start").status_code == 200
+    assert client.get("/api/state").json()["race"]["started_at"] is not None
+    assert client.post("/api/races/cancel").status_code == 200
+    races = client.get("/api/races").json()
+    assert len(races) == 1 and races[0]["ended_at"] is not None and races[0]["winner_bike"] is None
+
+
+def test_second_race_is_400(client, running_event):
+    client.post("/api/races", json=duel_body(client))
+    r = client.post("/api/races", json=duel_body(client))
+    assert r.status_code == 400 and r.json()["detail"] == "Une course est déjà en cours"
+
+
+def test_unknown_race_kind_is_400(client, running_event):
+    body = duel_body(client) | {"kind": "relais"}
+    assert client.post("/api/races", json=body).status_code == 400
+
+
+def test_websocket_sends_state(live):
+    with TestClient(create_app(live, tick_s=0.05)) as client:
+        with client.websocket_connect("/ws") as ws:
+            first, second = ws.receive_json(), ws.receive_json()
+    assert len(first["bikes"]) == 4 and "queue" in second
+
+
+def test_background_loop_assigns_bikes(live):
+    import time
+    with TestClient(create_app(live, tick_s=0.05)) as client:
+        eid = client.post("/api/events", json={"name": "E", "date": "2027-03-20"}).json()["id"]
+        client.post(f"/api/events/{eid}/activate"); client.post(f"/api/events/{eid}/start")
+        register(client, "Alice")
+        time.sleep(0.3)
+        assert client.get("/api/state").json()["bikes"][0]["name"] == "Alice"
