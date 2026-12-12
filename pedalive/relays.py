@@ -1,0 +1,141 @@
+"""Queue and relay lifecycle: assignment, start at first pedal stroke, end."""
+
+import time
+from collections.abc import Callable
+
+from pedalive import NUM_BIKES, store
+from pedalive.metrics import Bikes
+
+
+class RelayManager:
+    """Single queue, automatic assignment to free bikes, relay timing and distance.
+
+    A relay is "assigned" (started_at empty), "running" (started_at set) or
+    "finished" (ended_at set). A bike is free when it has no unfinished relay.
+    """
+
+    def __init__(self, conn, bikes: Bikes, clock: Callable[[], float] = time.time):
+        self.conn = conn
+        self.bikes = bikes
+        self.clock = clock
+        # Bikes reserved by a race: bike number -> race id.
+        self.reserved: dict[int, int] = {}
+        # Bike revolutions already counted for each unfinished relay.
+        self._last_revs: dict[int, int] = {}
+
+    # --- Queue ------------------------------------------------------------
+
+    def enqueue(self, participant_id: int) -> None:
+        event = store.active_event(self.conn)
+        self._check_participant(participant_id, event)
+        if self._in_queue(participant_id):
+            raise ValueError("Déjà dans la file")
+        if self._riding(participant_id):
+            raise ValueError("Déjà sur un vélo")
+        self.conn.execute("INSERT INTO queue (event_id, participant_id) VALUES (?, ?)",
+                          (event["id"], participant_id))
+        self.conn.commit()
+
+    def dequeue(self, participant_id: int) -> None:
+        if not self._in_queue(participant_id):
+            raise ValueError("Pas dans la file")
+        self.conn.execute("DELETE FROM queue WHERE participant_id = ?", (participant_id,))
+        self.conn.commit()
+
+    def queue(self) -> list[dict]:
+        event = store.active_event(self.conn)
+        rows = self.conn.execute(
+            "SELECT q.participant_id, p.name FROM queue q JOIN participants p ON p.id = q.participant_id"
+            " WHERE q.event_id = ? ORDER BY q.id", (event["id"],))
+        return [dict(r) for r in rows]
+
+    # --- Relays -----------------------------------------------------------
+
+    def assign(self, participant_id: int, bike_number: int) -> int:
+        event = store.active_event(self.conn)
+        if not store.is_running(event, self.clock()):
+            raise ValueError("L'événement n'est pas en cours")
+        if not 1 <= bike_number <= NUM_BIKES:
+            raise ValueError("Vélo inconnu")
+        self._check_participant(participant_id, event)
+        if bike_number in self.open_relays():
+            raise ValueError("Vélo occupé")
+        if self._riding(participant_id):
+            raise ValueError("Déjà sur un vélo")
+        race_id = self.reserved.get(bike_number)
+        planned_s = 0 if race_id is not None else event["relay_duration_s"]
+        relay_id = self.conn.execute(
+            "INSERT INTO relays (event_id, participant_id, bike_number, assigned_at, planned_s, race_id)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (event["id"], participant_id, bike_number, self.clock(), planned_s, race_id),
+        ).lastrowid
+        self.conn.execute("DELETE FROM queue WHERE participant_id = ?", (participant_id,))
+        self.conn.commit()
+        # Revolutions made before the assignment do not count.
+        self._last_revs[relay_id] = self.bikes[bike_number].revs
+        return relay_id
+
+    def open_relays(self) -> dict[int, dict]:
+        rows = self.conn.execute(
+            "SELECT r.*, p.name FROM relays r JOIN participants p ON p.id = r.participant_id"
+            " WHERE r.ended_at IS NULL")
+        return {r["bike_number"]: dict(r) for r in rows}
+
+    def tick(self) -> None:
+        """Advance relays from the bike counters. Call it about twice a second."""
+        try:
+            event = store.active_event(self.conn)
+        except ValueError:
+            return
+        now = self.clock()
+        for relay in self.open_relays().values():
+            self._update(relay, now)
+        self.conn.commit()
+        if store.is_running(event, now):
+            self._auto_assign()
+
+    # --- Internals --------------------------------------------------------
+
+    def _update(self, relay: dict, now: float) -> None:
+        bike = self.bikes[relay["bike_number"]]
+        last = self._last_revs.setdefault(relay["id"], bike.revs)
+        delta = bike.revs - last
+        started_at = relay["started_at"]
+        if started_at is None:
+            if delta <= 0:
+                return
+            started_at = now  # first pedal stroke: the relay starts, this revolution counts
+        self._last_revs[relay["id"]] = bike.revs
+        revs = relay["revs"] + delta
+        # Distance grows with the rollout in force for each revolution,
+        # so changing the rollout never rewrites distance already ridden.
+        distance_m = relay["distance_m"] + delta * bike.rollout_m
+        max_speed = max(relay["max_speed_kmh"], bike.speed_kmh())
+        elapsed_s = now - started_at
+        avg_cadence = revs / (elapsed_s / 60) if elapsed_s > 0 else 0.0
+        self.conn.execute(
+            "UPDATE relays SET started_at = ?, revs = ?, distance_m = ?, max_speed_kmh = ?,"
+            " avg_cadence_rpm = ? WHERE id = ?",
+            (started_at, revs, distance_m, max_speed, avg_cadence, relay["id"]))
+
+    def _auto_assign(self) -> None:
+        busy = self.open_relays()
+        for number in range(1, NUM_BIKES + 1):
+            if number in busy or number in self.reserved:
+                continue
+            waiting = self.queue()
+            if not waiting:
+                return
+            self.assign(waiting[0]["participant_id"], number)
+
+    def _check_participant(self, participant_id: int, event: dict) -> None:
+        if store.get_participant(self.conn, participant_id)["event_id"] != event["id"]:
+            raise ValueError("Participant inconnu pour cet événement")
+
+    def _in_queue(self, participant_id: int) -> bool:
+        return self.conn.execute("SELECT 1 FROM queue WHERE participant_id = ?",
+                                 (participant_id,)).fetchone() is not None
+
+    def _riding(self, participant_id: int) -> bool:
+        return self.conn.execute("SELECT 1 FROM relays WHERE participant_id = ? AND ended_at IS NULL",
+                                 (participant_id,)).fetchone() is not None
