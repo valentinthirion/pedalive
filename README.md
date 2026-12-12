@@ -39,6 +39,15 @@ Ouvrir http://127.0.0.1:8000/regie dans Google Chrome (`/` y redirige).
 
 Pour ouvrir la régie aussi sur un téléphone ou une tablette du même réseau : lancer le serveur avec `--host 0.0.0.0`, puis ouvrir `http://<adresse IP du Mac>:8000/regie` (adresse IP : Réglages Système > Réseau).
 
+## Grand écran
+
+1. Ouvrir http://127.0.0.1:8000/ecran dans une nouvelle fenêtre Google Chrome.
+2. Glisser la fenêtre sur l'écran branché en HDMI.
+3. Passer en plein écran : Cmd+Ctrl+F.
+4. Pendant tout l'événement, laisser tourner `caffeinate -d` dans un terminal : le Mac et l'écran ne se mettent pas en veille (Ctrl+C pour arrêter).
+
+La page n'a aucun bouton : tout vient de la régie. Si la connexion au serveur est perdue, une pastille « Connexion perdue » apparaît et la page se reconnecte seule.
+
 ## Lancer le serveur
 
 ```bash

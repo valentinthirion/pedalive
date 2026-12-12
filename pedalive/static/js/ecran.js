@@ -66,7 +66,8 @@ function renderBanner() {
   if (!event) return;
   banner.name.textContent = event.name;
   banner.donations.textContent = formatEuros(event.donations_eur);
-  banner.remaining.textContent = event.status === "not_started" ? "Départ bientôt" : formatClock(event.remaining_s);
+  banner.remaining.textContent = event.status === "not_started" ? "Départ bientôt"
+    : event.status === "finished" ? "Terminé" : formatClock(event.remaining_s);
   banner.distance.textContent = formatKm(event.distance_km) + (event.goal_km ? ` / ${formatKm(event.goal_km)}` : "");
   banner.relays.textContent = String(event.relay_count);
   banner.goal.hidden = !event.goal_km;
@@ -240,7 +241,7 @@ function drawRunner(bike, box, distance) {
 function frame(now) {
   const dt = lastFrame === null ? 0 : Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
-  if (!canvas.hidden && state) {
+  if (!canvas.hidden && state && state.event && state.event.status !== "finished") {
     fitCanvas();
     const box = trackBox();
     drawTrack(box);
@@ -346,9 +347,32 @@ stateRenderers.push(() => {
   }
 });
 
+// --- Event states (decision 8) ---------------------------------------------------
+
+const renderThanks = onChange((event) => {
+  const box = $("thanks");
+  box.hidden = !event;
+  if (!event) return;
+  box.replaceChildren(el("p", { class: "thanks-title" }, "Merci à tous !"),
+    el("div", { class: "thanks-facts" },
+      el("div", { class: "fact" }, el("strong", { class: "fact-value" }, formatKm(event.distance_km)),
+        el("span", { class: "fact-label" }, "parcourus")),
+      el("div", { class: "fact" }, el("strong", { class: "fact-value" }, formatEuros(event.donations_eur)),
+        el("span", { class: "fact-label" }, "de dons")),
+      el("div", { class: "fact" }, el("strong", { class: "fact-value" }, String(event.relay_count)),
+        el("span", { class: "fact-label" }, "relais"))));
+});
+
+stateRenderers.push(() => {
+  const event = state.event;
+  $("welcome").hidden = Boolean(event);
+  const finished = event && event.status === "finished" ? event : null;
+  renderThanks(finished && [finished.distance_km, finished.donations_eur, finished.relay_count], finished);
+});
+
 function setConnected(isConnected) {
   connected = isConnected;
-  $("offline").hidden = isConnected || state === null;
+  $("offline").hidden = isConnected;
   document.body.classList.toggle("stale", !isConnected);
 }
 
@@ -361,5 +385,6 @@ function onState(newState) {
 }
 
 buildBanner();
+$("welcome").hidden = false;  // until the first state says otherwise
 connectLive(onState, setConnected);
 requestAnimationFrame(frame);

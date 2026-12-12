@@ -104,3 +104,9 @@ body.stale .live { opacity: .35; }
 .race-fill { height: 100%; width: 0; transition: width .5s linear; }
 .race-value { font-size: 3.6vh; text-align: right; font-variant-numeric: tabular-nums; }
 .race-winner { font-size: 9vh; font-weight: 900; margin: 0; }
+
+/* Event finished */
+#thanks { position: absolute; inset: 0; z-index: 2; background: var(--panel); border-radius: 1vh;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5vh; }
+.thanks-title { font-size: 12vh; font-weight: 900; margin: 0; }
+.thanks-facts { display: flex; gap: 8vh; }
