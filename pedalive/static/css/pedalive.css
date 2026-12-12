@@ -67,3 +67,7 @@ input, select { min-height: 44px; padding: .3rem .6rem; border: 1px solid var(--
 .big { font-size: 1.2rem; font-weight: 700; }
 .muted { color: var(--muted); }
 .stale .live { opacity: .35; }
+
+.facts { display: flex; flex-wrap: wrap; gap: 1.5rem; margin: .4rem 0; }
+.fact { display: flex; flex-direction: column; }
+.fact strong { font-size: 1.3rem; }
