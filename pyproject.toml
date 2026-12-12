@@ -15,5 +15,8 @@ dev = ["pytest>=8", "httpx>=0.27"]
 [tool.setuptools]
 packages = ["pedalive"]
 
+[tool.setuptools.package-data]
+pedalive = ["static/**/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

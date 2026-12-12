@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PédaLive - Régie</title>
+  <link rel="stylesheet" href="/static/css/pedalive.css">
+  <script type="module" src="/static/js/regie.js"></script>
+</head>
+<body class="regie">
+  <header class="topbar">
+    <h1>PédaLive - Régie</h1>
+    <span id="connection" class="connection off">Connexion…</span>
+  </header>
+  <div id="error" class="error" role="alert" hidden></div>
+  <div id="notice" class="notice" role="status" hidden></div>
+
+  <main class="layout">
+    <section id="event" class="panel wide"></section>
+
+    <div class="column">
+      <section id="register" class="panel"></section>
+      <section id="queue" class="panel"></section>
+      <section id="participants" class="panel"></section>
+    </div>
+
+    <div class="column">
+      <section id="bikes" class="panel"></section>
+      <section id="race" class="panel"></section>
+    </div>
+
+    <details id="settings" class="panel wide">
+      <summary>Réglages</summary>
+      <div id="settings-body"></div>
+    </details>
+  </main>
+</body>
+</html>

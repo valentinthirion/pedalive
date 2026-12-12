@@ -185,3 +185,19 @@ def test_negative_values_rejected(client, running_event):
     assert client.post("/api/events", json={"name": "E", "date": "2027-03-20", "duration_min": 0}).status_code == 422
     assert client.patch(f"/api/events/{running_event}", json={"relay_duration_s": 0}).status_code == 422
     assert client.patch("/api/bikes/1", json={"rollout_m": -1}).status_code == 422
+
+
+def test_regie_page_served(client):
+    r = client.get("/regie")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    assert "PédaLive - Régie" in r.text
+
+
+def test_root_redirects_to_regie(client):
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/regie"
+
+
+def test_static_js_served(client):
+    r = client.get("/static/js/format.js")
+    assert r.status_code == 200 and "export function formatClock" in r.text

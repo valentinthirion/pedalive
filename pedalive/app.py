@@ -5,8 +5,11 @@ import datetime
 import logging
 from contextlib import asynccontextmanager
 
+from pathlib import Path
+
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from pedalive import store
@@ -102,6 +105,7 @@ def _fields(model: BaseModel) -> dict:
 
 
 OK = {"ok": True}
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 def create_app(live: Live, tick_s: float = 0.5) -> FastAPI:
@@ -124,6 +128,15 @@ def create_app(live: Live, tick_s: float = 0.5) -> FastAPI:
 
     app = FastAPI(title="PédaLive", lifespan=lifespan)
     conn = live.conn
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    @app.get("/", include_in_schema=False)
+    async def root():
+        return RedirectResponse("/regie", status_code=307)
+
+    @app.get("/regie", include_in_schema=False)
+    async def regie():
+        return FileResponse(STATIC_DIR / "regie.html")
 
     @app.exception_handler(ValueError)
     async def value_error(request: Request, exc: ValueError):
