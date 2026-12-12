@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PédaLive - Grand écran</title>
+  <link rel="stylesheet" href="/static/css/ecran.css">
+  <script type="module" src="/static/js/ecran.js"></script>
+</head>
+<body class="ecran">
+  <header id="banner"></header>
+
+  <main id="stage">
+    <canvas id="track"></canvas>
+    <div id="race" hidden></div>
+  </main>
+
+  <aside id="side">
+    <section id="rankings"></section>
+    <section id="next"></section>
+  </aside>
+
+  <footer id="tiles"></footer>
+
+  <div id="welcome" hidden>
+    <p class="welcome-title">PédaLive</p>
+    <p class="welcome-sub">Relais vélo caritatif</p>
+  </div>
+  <div id="offline" hidden>Connexion perdue</div>
+</body>
+</html>

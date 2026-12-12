@@ -1,0 +1,59 @@
+/* PédaLive - big screen. Dark, high contrast, read from a distance.
+   Designed for 1920 x 1080; sizes in vh so it scales down to 1280 x 720. */
+
+:root {
+  --bg: #11151c;
+  --panel: #1b212b;
+  --text: #f3f5f8;
+  --muted: #9aa4b2;
+  --danger: #ff5a52;
+  --grass: #1f4d2e;
+  --track: #b5553c;
+  --line: #f3f5f8;
+  --bike-1: #E53935;
+  --bike-2: #1E88E5;
+  --bike-3: #43A047;
+  --bike-4: #FDD835;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; cursor: none; }
+
+body.ecran {
+  display: grid;
+  grid-template-columns: 7fr 3fr;
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas: "banner banner" "stage side" "tiles tiles";
+  gap: 1.2vh;
+  padding: 1.2vh;
+  font-size: 2.6vh;  /* 28 px at 1080 */
+}
+
+#banner { grid-area: banner; }
+#stage { grid-area: stage; position: relative; min-height: 0; }
+#side { grid-area: side; display: flex; flex-direction: column; gap: 1.2vh; min-height: 0; }
+#tiles { grid-area: tiles; }
+
+#track { width: 100%; height: 100%; display: block; }
+#race { position: absolute; inset: 0; }
+
+.box { background: var(--panel); border-radius: 1vh; padding: 1.2vh 1.6vh; }
+.muted { color: var(--muted); }
+.ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+#offline {
+  position: fixed; top: 1.2vh; right: 1.2vh; z-index: 20;
+  background: var(--danger); color: #fff; font-weight: 700;
+  padding: .4vh 1.4vh; border-radius: 2vh; font-size: 2vh;
+}
+body.stale .live { opacity: .35; }
+
+#welcome {
+  position: fixed; inset: 0; z-index: 10; background: var(--bg);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.welcome-title { font-size: 16vh; font-weight: 900; margin: 0; letter-spacing: .02em; }
+.welcome-sub { font-size: 4vh; color: var(--muted); margin: 1vh 0 0; }

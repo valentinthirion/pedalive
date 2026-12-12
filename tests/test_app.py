@@ -201,3 +201,9 @@ def test_root_redirects_to_regie(client):
 def test_static_js_served(client):
     r = client.get("/static/js/format.js")
     assert r.status_code == 200 and "export function formatClock" in r.text
+
+
+def test_ecran_page_served(client):
+    r = client.get("/ecran")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    assert "PédaLive - Grand écran" in r.text and '<canvas id="track"' in r.text

@@ -138,6 +138,10 @@ def create_app(live: Live, tick_s: float = 0.5) -> FastAPI:
     async def regie():
         return FileResponse(STATIC_DIR / "regie.html")
 
+    @app.get("/ecran", include_in_schema=False)
+    async def ecran():
+        return FileResponse(STATIC_DIR / "ecran.html")
+
     @app.exception_handler(ValueError)
     async def value_error(request: Request, exc: ValueError):
         return JSONResponse(status_code=400, content={"detail": str(exc)})
