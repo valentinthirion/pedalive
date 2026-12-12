@@ -71,3 +71,12 @@ input, select { min-height: 44px; padding: .3rem .6rem; border: 1px solid var(--
 .facts { display: flex; flex-wrap: wrap; gap: 1.5rem; margin: .4rem 0; }
 .fact { display: flex; flex-direction: column; }
 .fact strong { font-size: 1.3rem; }
+
+.choice { min-width: 7rem; }
+.choice.selected { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+button.small { min-height: 36px; padding: .2rem .6rem; font-size: .9rem; }
+.badge { background: #eef2ff; color: var(--accent); border-radius: 1rem; padding: .1rem .6rem; font-size: .85rem; }
+.queue, .people { list-style-position: inside; margin: 0; padding: 0; }
+.queue li, .people li { display: flex; gap: .5rem; align-items: center; padding: .3rem 0; border-bottom: 1px solid var(--border); }
+.people { list-style: none; max-height: 24rem; overflow-y: auto; }
+.empty { border: 0 !important; }

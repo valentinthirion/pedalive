@@ -228,6 +228,157 @@ function renderGating() {
 }
 stateRenderers.push(renderGating);
 
+// --- Who is where ----------------------------------------------------------
+
+function queuedIds() {
+  return new Set((state ? state.queue : []).map((q) => q.participant_id));
+}
+
+/** participant id -> bike number, for riders (assigned or running). */
+function ridingBikes() {
+  const map = new Map();
+  for (const bike of state ? state.bikes : []) {
+    if (bike.participant_id !== null) map.set(bike.participant_id, bike.number);
+  }
+  return map;
+}
+
+// --- Section: registration (decision 2) -------------------------------------
+
+const CATEGORY_KEY = "pedalive.category";
+const nameInput = el("input", { class: "grow big", placeholder: "Prénom et nom", autocomplete: "off",
+  "aria-label": "Nom", required: true });
+const categoryButtons = el("div", { class: "row choices", role: "radiogroup", "aria-label": "Catégorie" });
+const teamSelect = el("select", { "aria-label": "Équipe" });
+let selectedCategory = Number(localStorage.getItem(CATEGORY_KEY)) || null;
+
+function buildRegister() {
+  const submit = el("button", { class: "primary", type: "submit" }, "Inscrire");
+  const form = el("form", {
+    onsubmit: (e) => {
+      e.preventDefault();
+      const name = nameInput.value.trim();
+      if (!name) return showError("Nom obligatoire");
+      if (!selectedCategory) return showError("Choisissez une catégorie");
+      const body = { name, category_id: selectedCategory, enqueue: true };
+      if (teamSelect.value) body.team_id = Number(teamSelect.value);
+      act(submit, async () => {
+        await api("POST", "/api/participants", body);
+        nameInput.value = "";
+        showNotice(`${name} inscrit et mis en file`);
+      }).then(() => nameInput.focus());
+    },
+  },
+    el("div", { class: "row" }, nameInput),
+    categoryButtons,
+    el("div", { class: "row" }, el("label", {}, "Équipe ", teamSelect), submit),
+  );
+  $("register").append(form);
+}
+
+const renderCategoryButtons = onChange(() => {
+  const ids = lists.categories.map((c) => c.id);
+  if (!ids.includes(selectedCategory)) selectedCategory = ids[ids.length - 1] ?? null;  // default: last (Adultes)
+  categoryButtons.replaceChildren(...lists.categories.map((c) => {
+    const button = el("button", {
+      type: "button", role: "radio", class: c.id === selectedCategory ? "choice selected" : "choice",
+      "aria-checked": String(c.id === selectedCategory),
+      onclick: () => {
+        selectedCategory = c.id;
+        localStorage.setItem(CATEGORY_KEY, String(c.id));
+        for (const b of categoryButtons.children) {
+          const on = b === button;
+          b.classList.toggle("selected", on);
+          b.setAttribute("aria-checked", String(on));
+        }
+        nameInput.focus();
+      },
+    }, c.name);
+    return button;
+  }));
+});
+
+/** Rebuild a <select>, keeping the current choice when it still exists. */
+function fillSelect(select, options, emptyLabel) {
+  const previous = select.value;
+  select.replaceChildren(
+    ...(emptyLabel === undefined ? [] : [el("option", { value: "" }, emptyLabel)]),
+    ...options.map(([value, label]) => el("option", { value }, label)),
+  );
+  if ([...select.options].some((o) => o.value === previous)) select.value = previous;
+}
+
+const renderTeamSelect = onChange(() => {
+  fillSelect(teamSelect, lists.teams.map((t) => [t.id, t.name]), "Sans équipe");
+});
+listRenderers.push(() => renderCategoryButtons(lists.categories));
+listRenderers.push(() => renderTeamSelect(lists.teams));
+
+// --- Section: queue -------------------------------------------------------
+
+const queueList = el("ol", { class: "queue" });
+
+const renderQueue = onChange(() => {
+  if (!state.queue.length) {
+    queueList.replaceChildren(el("li", { class: "muted empty" }, "Personne en attente."));
+    return;
+  }
+  queueList.replaceChildren(...state.queue.map((q, i) => {
+    const remove = el("button", {
+      class: "small",
+      onclick: () => act(remove, () => api("DELETE", `/api/queue/${q.participant_id}`)),
+    }, "Retirer");
+    return el("li", {}, el("span", { class: "muted" }, `${i + 1}.`), el("span", { class: "grow" }, q.name),
+      i === 0 ? el("span", { class: "badge" }, "Prochain") : null, remove);
+  }));
+});
+stateRenderers.push(() => renderQueue(state.queue));
+
+// --- Section: participants --------------------------------------------------
+
+const filterInput = el("input", { type: "search", class: "grow", placeholder: "Filtrer par nom",
+  "aria-label": "Filtrer" });
+const participantList = el("ul", { class: "people" });
+
+function normalize(text) {
+  return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+const renderParticipants = onChange(() => {
+  const queued = queuedIds();
+  const riding = ridingBikes();
+  const filter = normalize(filterInput.value.trim());
+  const shown = lists.participants.filter((p) => normalize(p.name).includes(filter));
+  if (!shown.length) {
+    participantList.replaceChildren(el("li", { class: "muted empty" },
+      lists.participants.length ? "Aucun nom ne correspond." : "Aucun participant inscrit."));
+    return;
+  }
+  participantList.replaceChildren(...shown.map((p) => {
+    let status;
+    if (riding.has(p.id)) status = el("span", { class: "badge" }, `Sur le vélo ${riding.get(p.id)}`);
+    else if (queued.has(p.id)) status = el("span", { class: "badge muted" }, "En file");
+    else {
+      status = el("button", {
+        class: "small",
+        onclick: () => act(status, () => api("POST", "/api/queue", { participant_id: p.id })),
+      }, "Mettre en file");
+    }
+    const details = [p.category_name, p.team_name].filter(Boolean).join(" · ");
+    return el("li", {}, el("span", { class: "grow" }, p.name, " ", el("span", { class: "muted" }, details)), status);
+  }));
+});
+const participantsKey = () => [lists.participants, state && state.queue, state && state.bikes.map((b) => b.participant_id),
+  filterInput.value];
+listRenderers.push(() => renderParticipants(participantsKey()));
+stateRenderers.push(() => renderParticipants(participantsKey()));
+filterInput.addEventListener("input", () => renderParticipants(participantsKey()));
+
+function buildLists() {
+  $("queue").append(queueList);
+  $("participants").append(el("div", { class: "row" }, filterInput), participantList);
+}
+
 // --- Live connection ------------------------------------------------------
 
 function setConnected(connected) {
@@ -254,5 +405,7 @@ function onState(newState) {
 
 buildEventSection();
 buildSectionTitles();
+buildRegister();
+buildLists();
 connectLive(onState, setConnected);
 setInterval(refreshLists, 5000);
