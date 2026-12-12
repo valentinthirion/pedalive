@@ -5,6 +5,7 @@ import { connectLive } from "./api.js";
 import {
   formatCadence, formatClock, formatDistance, formatEuros, formatKm, formatSpeed,
 } from "./format.js";
+import { buildPanels, panelAt } from "./panels.js";
 import { approach, lapPosition, stadiumPoint } from "./track.js";
 
 const $ = (id) => document.getElementById(id);
@@ -260,6 +261,90 @@ function frame(now) {
   }
   requestAnimationFrame(frame);
 }
+
+// --- Side: rankings in rotation (decision 5), next riders (decision 6) ----------
+
+const renderRankings = onChange((panel) => {
+  const box = $("rankings");
+  if (!panel) {
+    box.replaceChildren(el("h2", {}, "Classements"),
+      el("p", { class: "muted" }, "Les classements arrivent au premier relais"));
+    return;
+  }
+  box.replaceChildren(el("h2", { class: "ellipsis" }, panel.title),
+    el("ol", { class: "ranking" }, panel.rows.map((row) =>
+      el("li", {}, el("span", { class: "ellipsis" }, row.name), el("strong", {}, row.value)))));
+});
+
+const renderNext = onChange((queue) => {
+  $("next").replaceChildren(el("h2", {}, "Prochains au départ"),
+    queue.length
+      ? el("ol", { class: "next-list" }, queue.map((name) => el("li", { class: "ellipsis" }, name)))
+      : el("p", { class: "muted" }, "File vide"));
+});
+
+stateRenderers.push(() => {
+  const panel = panelAt(buildPanels(state.rankings), Date.now());
+  renderRankings(panel, panel);
+  const queue = state.queue.slice(0, 5).map((q) => q.name);
+  renderNext(queue, queue);
+});
+
+// --- Race screen (decision 4) ----------------------------------------------------
+
+const KIND_LABELS = { individual: "Course individuelle", team: "Course par équipes" };
+/** bike number -> { bar, value } nodes of the running race. */
+const raceBars = new Map();
+
+function racePhase(race) {
+  if (!race) return "none";
+  if (race.ended_at) return race.winner_bike ? "finished" : "none";  // cancelled: back to the track
+  return race.started_at ? "running" : "prepared";
+}
+
+function buildRace(race, phase) {
+  raceBars.clear();
+  const title = `${KIND_LABELS[race.kind] ?? "Course"} - ${formatDistance(race.target_m)}`;
+  if (phase === "finished") {
+    const winner = race.entries.find((e) => e.bike_number === race.winner_bike);
+    return [el("p", { class: "race-kind" }, title),
+      el("p", { class: "race-winner ellipsis" }, `Vainqueur : ${winner ? winner.name : `vélo ${race.winner_bike}`}`)];
+  }
+  const rows = race.entries.map((entry) => {
+    const bar = el("div", { class: "race-fill" });
+    bar.style.background = `var(--bike-${entry.bike_number})`;
+    const value = el("strong", { class: "race-value" }, "");
+    raceBars.set(entry.bike_number, { bar, value });
+    return el("div", { class: "race-row" },
+      el("span", { class: "race-name ellipsis" }, entry.name ?? `Vélo ${entry.bike_number}`),
+      el("div", { class: "race-track" }, bar), value);
+  });
+  return [el("h2", { class: "race-title" }, phase === "prepared" ? "Course dans un instant" : title),
+    phase === "prepared" ? el("p", { class: "race-kind" }, title) : null,
+    el("div", { class: "race-rows live" }, rows)];
+}
+
+const renderRaceStructure = onChange((race, phase) => {
+  const box = $("race");
+  box.hidden = phase === "none";
+  canvas.hidden = phase !== "none";
+  box.replaceChildren(...(phase === "none" ? [] : buildRace(race, phase).filter(Boolean)));
+});
+
+stateRenderers.push(() => {
+  const race = state.race;
+  const phase = racePhase(race);
+  const key = phase === "none" ? null
+    : [race.id, phase, race.entries.map((e) => [e.bike_number, e.name])];
+  renderRaceStructure(key, race, phase);
+  if (phase !== "running" && phase !== "prepared") return;
+  for (const entry of race.entries) {
+    const nodes = raceBars.get(entry.bike_number);
+    if (!nodes) continue;
+    nodes.bar.style.width = `${Math.min(100, (100 * entry.distance_m) / race.target_m)}%`;
+    nodes.value.textContent = formatDistance(entry.distance_m);
+  }
+});
 
 function setConnected(isConnected) {
   connected = isConnected;
