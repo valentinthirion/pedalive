@@ -86,3 +86,65 @@ def test_create_category(conn):
     eid = store.create_event(conn, "E", "2027-03-20")
     store.create_category(conn, eid, "Seniors", min_age=65)
     assert store.list_categories(conn, eid)[-1]["name"] == "Seniors"
+
+
+@pytest.fixture
+def eid(conn):
+    return store.create_event(conn, "E", "2027-03-20")
+
+
+def adults(conn, eid):
+    return store.list_categories(conn, eid)[2]["id"]
+
+
+def test_create_participant_with_team(conn, eid):
+    tid = store.create_team(conn, eid, "Rouge")
+    pid = store.create_participant(conn, eid, "  Alice ", adults(conn, eid), tid)
+    assert store.list_teams(conn, eid) == [{"id": tid, "event_id": eid, "name": "Rouge"}]
+    p = store.list_participants(conn, eid)[0]
+    assert (p["id"], p["name"], p["category_name"], p["team_name"]) == (pid, "Alice", "Adultes", "Rouge")
+    assert store.get_participant(conn, pid)["name"] == "Alice"
+
+
+def test_participant_without_team(conn, eid):
+    store.create_participant(conn, eid, "Bob", adults(conn, eid))
+    assert store.list_participants(conn, eid)[0]["team_name"] is None
+
+
+def test_participant_name_required(conn, eid):
+    with pytest.raises(ValueError, match="Nom obligatoire"):
+        store.create_participant(conn, eid, "  ", adults(conn, eid))
+
+
+def test_participant_category_from_other_event_rejected(conn, eid):
+    other = store.create_event(conn, "Autre", "2028-03-18")
+    with pytest.raises(ValueError, match="Catégorie inconnue pour cet événement"):
+        store.create_participant(conn, eid, "Alice", adults(conn, other))
+
+
+def test_participant_team_from_other_event_rejected(conn, eid):
+    other = store.create_event(conn, "Autre", "2028-03-18")
+    tid = store.create_team(conn, other, "Bleu")
+    with pytest.raises(ValueError, match="Équipe inconnue pour cet événement"):
+        store.create_participant(conn, eid, "Alice", adults(conn, eid), tid)
+
+
+def test_get_unknown_participant(conn):
+    with pytest.raises(ValueError, match="Participant introuvable"):
+        store.get_participant(conn, 42)
+
+
+def test_update_bike_rollout(conn):
+    store.update_bike(conn, 3, rollout_m=4.5, color="#123456")
+    bike = store.list_bikes(conn)[2]
+    assert (bike["number"], bike["rollout_m"], bike["color"]) == (3, 4.5, "#123456")
+
+
+def test_update_bike_rejects_zero_rollout(conn):
+    with pytest.raises(ValueError, match="Développement invalide"):
+        store.update_bike(conn, 1, rollout_m=0)
+
+
+def test_update_unknown_bike(conn):
+    with pytest.raises(ValueError, match="Vélo inconnu"):
+        store.update_bike(conn, 5, color="#000000")

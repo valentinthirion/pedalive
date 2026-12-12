@@ -115,3 +115,76 @@ def update_category(conn, category_id: int, **fields) -> None:
     if conn.execute("SELECT 1 FROM categories WHERE id = ?", (category_id,)).fetchone() is None:
         raise ValueError("Catégorie introuvable")
     _update(conn, "categories", "id", category_id, CATEGORY_FIELDS, fields)
+
+
+# --- Teams and participants ----------------------------------------------
+
+def create_team(conn, event_id: int, name: str) -> int:
+    get_event(conn, event_id)
+    name = name.strip()
+    if not name:
+        raise ValueError("Nom obligatoire")
+    team_id = conn.execute(
+        "INSERT INTO teams (event_id, name) VALUES (?, ?)", (event_id, name)
+    ).lastrowid
+    conn.commit()
+    return team_id
+
+
+def list_teams(conn, event_id: int) -> list[dict]:
+    rows = conn.execute("SELECT * FROM teams WHERE event_id = ? ORDER BY id", (event_id,))
+    return [dict(r) for r in rows]
+
+
+def create_participant(conn, event_id: int, name: str, category_id: int,
+                       team_id: int | None = None) -> int:
+    name = name.strip()
+    if not name:
+        raise ValueError("Nom obligatoire")
+    if conn.execute("SELECT 1 FROM categories WHERE id = ? AND event_id = ?",
+                    (category_id, event_id)).fetchone() is None:
+        raise ValueError("Catégorie inconnue pour cet événement")
+    if team_id is not None and conn.execute(
+            "SELECT 1 FROM teams WHERE id = ? AND event_id = ?", (team_id, event_id)).fetchone() is None:
+        raise ValueError("Équipe inconnue pour cet événement")
+    participant_id = conn.execute(
+        "INSERT INTO participants (event_id, name, category_id, team_id) VALUES (?, ?, ?, ?)",
+        (event_id, name, category_id, team_id),
+    ).lastrowid
+    conn.commit()
+    return participant_id
+
+
+_PARTICIPANT_SELECT = """
+    SELECT p.*, c.name AS category_name, t.name AS team_name
+    FROM participants p
+    JOIN categories c ON c.id = p.category_id
+    LEFT JOIN teams t ON t.id = p.team_id
+"""
+
+
+def get_participant(conn, participant_id: int) -> dict:
+    row = conn.execute(_PARTICIPANT_SELECT + " WHERE p.id = ?", (participant_id,)).fetchone()
+    if row is None:
+        raise ValueError("Participant introuvable")
+    return dict(row)
+
+
+def list_participants(conn, event_id: int) -> list[dict]:
+    rows = conn.execute(_PARTICIPANT_SELECT + " WHERE p.event_id = ? ORDER BY p.id", (event_id,))
+    return [dict(r) for r in rows]
+
+
+# --- Bikes ----------------------------------------------------------------
+
+def list_bikes(conn) -> list[dict]:
+    return [dict(r) for r in conn.execute("SELECT * FROM bikes ORDER BY number")]
+
+
+def update_bike(conn, number: int, color: str | None = None, rollout_m: float | None = None) -> None:
+    if conn.execute("SELECT 1 FROM bikes WHERE number = ?", (number,)).fetchone() is None:
+        raise ValueError("Vélo inconnu")
+    if rollout_m is not None and not rollout_m > 0:
+        raise ValueError("Développement invalide")
+    fields = {k: v for k, v in (("color", color), ("rollout_m", rollout_m)) if v is not None}
+    _update(conn, "bikes", "number", number, {"color", "rollout_m"}, fields)
