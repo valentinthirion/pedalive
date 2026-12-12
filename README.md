@@ -19,6 +19,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 pytest
+node --test tests/js/   # tests JavaScript (Node.js, sans paquet npm)
 ```
 
 Démonstration en console (Ctrl+C pour arrêter) :
