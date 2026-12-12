@@ -82,3 +82,12 @@ def test_run_reader_feeds_lines(conn, clock, mono):
     live = Live(conn, clock=clock, monotonic=mono)
     live.run_reader(["0,0,0,0,0\n", "100,0,3,0,0\n"])
     assert live.bikes[2].revs == 3
+
+
+def test_bike_state_has_participant_id(conn, clock, mono, event, make_participant):
+    live = Live(conn, clock=clock, monotonic=mono)
+    alice = make_participant("Alice")
+    live.relays.enqueue(alice)
+    live.tick()
+    bikes = live.state()["bikes"]
+    assert bikes[0]["participant_id"] == alice and bikes[1]["participant_id"] is None

@@ -95,6 +95,7 @@ class Live:
         return {
             "number": bike["number"], "color": bike["color"], "status": status,
             "relay_id": relay["id"] if relay else None,
+            "participant_id": relay["participant_id"] if relay else None,
             "name": relay["name"] if relay else None,
             "cadence_rpm": 0.0 if stale else round(live_bike.cadence_rpm(), 1),
             "speed_kmh": 0.0 if stale else round(live_bike.speed_kmh(), 1),

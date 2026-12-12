@@ -7,27 +7,30 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from pedalive import store
 from pedalive.live import Live
 
 
+Positive = Field(default=None, gt=0)
+
+
 class EventIn(BaseModel):
     name: str
     date: datetime.date
-    duration_min: int = 300
-    goal_km: float | None = None
-    relay_duration_s: int = 300
+    duration_min: int = Field(default=300, gt=0)
+    goal_km: float | None = Positive
+    relay_duration_s: int = Field(default=300, gt=0)
 
 
 class EventPatch(BaseModel):
     name: str | None = None
     date: datetime.date | None = None
-    duration_min: int | None = None
-    goal_km: float | None = None
-    donations_eur: float | None = None
-    relay_duration_s: int | None = None
+    duration_min: int | None = Positive
+    goal_km: float | None = Positive
+    donations_eur: float | None = Field(default=None, ge=0)
+    relay_duration_s: int | None = Positive
 
 
 class CategoryIn(BaseModel):
@@ -55,7 +58,7 @@ class ParticipantIn(BaseModel):
 
 class BikePatch(BaseModel):
     color: str | None = None
-    rollout_m: float | None = None
+    rollout_m: float | None = Positive
 
 
 class QueueIn(BaseModel):
@@ -68,7 +71,7 @@ class RelayIn(BaseModel):
 
 
 class ExtendIn(BaseModel):
-    seconds: int = 60
+    seconds: int = Field(default=60, gt=0)
 
 
 class RaceEntryIn(BaseModel):
@@ -79,13 +82,20 @@ class RaceEntryIn(BaseModel):
 
 class RaceIn(BaseModel):
     kind: str  # checked by RaceManager, for a French error message
-    target_m: float
+    target_m: float = Field(gt=0)
     entries: list[RaceEntryIn]
+
+
+# Fields that may be set back to null (cleared). Any other null is refused.
+NULLABLE = {"goal_km", "min_age", "max_age", "team_id", "participant_id"}
 
 
 def _fields(model: BaseModel) -> dict:
     """Only the fields the client sent; dates as AAAA-MM-JJ text."""
     fields = model.model_dump(exclude_unset=True)
+    for name, value in fields.items():
+        if value is None and name not in NULLABLE:
+            raise ValueError(f"Champ obligatoire : {name}")
     if isinstance(fields.get("date"), datetime.date):
         fields["date"] = fields["date"].isoformat()
     return fields

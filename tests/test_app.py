@@ -89,7 +89,7 @@ def test_patch_bike(client, live):
     assert client.patch("/api/bikes/2", json={"rollout_m": 5, "color": "#000000"}).status_code == 200
     assert live.bikes[2].rollout_m == 5
     assert client.get("/api/bikes").json()[1]["color"] == "#000000"
-    assert client.patch("/api/bikes/2", json={"rollout_m": 0}).status_code == 400
+    assert client.patch("/api/bikes/2", json={"rollout_m": 0}).status_code == 422
 
 
 def test_manual_assign_extend_and_stop_relay(client, running_event):
@@ -160,3 +160,28 @@ def test_relay_routes_wait_for_the_sensor_lock(client, live, running_event):
         assert thread.is_alive()
     thread.join(5)
     assert result["r"].status_code == 200
+
+
+def test_null_on_required_field_is_400(client, running_event):
+    r = client.patch(f"/api/events/{running_event}", json={"name": None})
+    assert r.status_code == 400 and r.json()["detail"] == "Champ obligatoire : name"
+
+
+def test_null_category_name_is_400(client, running_event):
+    r = client.patch(f"/api/categories/{adults(client)}", json={"name": None})
+    assert r.status_code == 400
+
+
+def test_goal_can_be_cleared(client, running_event):
+    client.patch(f"/api/events/{running_event}", json={"goal_km": 100})
+    assert client.patch(f"/api/events/{running_event}", json={"goal_km": None}).status_code == 200
+    assert client.get("/api/events").json()[0]["goal_km"] is None
+
+
+def test_negative_values_rejected(client, running_event):
+    pid = register(client, "Alice", enqueue=False)
+    rid = client.post("/api/relays", json={"participant_id": pid, "bike_number": 1}).json()["id"]
+    assert client.post(f"/api/relays/{rid}/extend", json={"seconds": -60}).status_code == 422
+    assert client.post("/api/events", json={"name": "E", "date": "2027-03-20", "duration_min": 0}).status_code == 422
+    assert client.patch(f"/api/events/{running_event}", json={"relay_duration_s": 0}).status_code == 422
+    assert client.patch("/api/bikes/1", json={"rollout_m": -1}).status_code == 422
