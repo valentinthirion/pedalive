@@ -1,7 +1,9 @@
 // Control page. Names typed by users are only ever shown with textContent.
 
 import { api, connectLive } from "./api.js";
-import { formatClock, formatDate, formatEuros, formatKm, parseDecimal } from "./format.js";
+import {
+  formatCadence, formatClock, formatDate, formatDistance, formatEuros, formatKm, formatSpeed, parseDecimal,
+} from "./format.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -379,6 +381,123 @@ function buildLists() {
   $("participants").append(el("div", { class: "row" }, filterInput), participantList);
 }
 
+// --- Section: bikes ----------------------------------------------------------
+
+const bikeGrid = el("div", { class: "bikes" });
+/** bike number -> { card, live: { remaining, distance, speed, cadence } } */
+const bikeCards = new Map();
+
+function raceBikes() {
+  const race = state.race;
+  if (!race || race.ended_at) return new Set();
+  return new Set(race.entries.map((e) => e.bike_number));
+}
+
+/** People to offer for a free bike: the queue first, then everyone neither queued nor riding. */
+function candidates() {
+  const queued = queuedIds();
+  const riding = ridingBikes();
+  const waiting = state.queue.map((q) => [q.participant_id, `${q.name} (en file)`]);
+  const others = lists.participants
+    .filter((p) => !queued.has(p.id) && !riding.has(p.id))
+    .sort((a, b) => a.name.localeCompare(b.name, "fr"))
+    .map((p) => [p.id, p.name]);
+  return [...waiting, ...others];
+}
+
+function liveValue(label) {
+  const value = el("strong", {}, "–");
+  return [el("div", { class: "fact" }, el("span", { class: "muted" }, label), value), value];
+}
+
+function buildBikeCard(bike, inRace, people) {
+  const live = {};
+  let select = null;
+  const children = [el("div", { class: "bike-head" }, el("span", { class: "bike-number" }, `Vélo ${bike.number}`),
+    inRace ? el("span", { class: "badge race" }, "Course") : null)];
+
+  if (bike.status === "free") {
+    select = el("select", { class: "grow", "aria-label": `Participant pour le vélo ${bike.number}` });
+    fillSelect(select, people.map(([id, label]) => [id, label]), "Choisir…");
+    const assign = el("button", {
+      class: "primary",
+      onclick: () => {
+        if (!select.value) return showError("Choisissez un participant");
+        act(assign, () => api("POST", "/api/relays", { participant_id: Number(select.value), bike_number: bike.number }));
+      },
+    }, "Attribuer");
+    children.push(el("p", { class: "muted" }, "Libre"), el("div", { class: "row" }, select, assign));
+  } else {
+    children.push(el("p", { class: "big rider" }, bike.name));
+    if (bike.status === "assigned") {
+      children.push(el("p", { class: "muted" }, "En attente du premier coup de pédale"));
+    } else {
+      const facts = [];
+      if (!inRace) {
+        const [box, value] = liveValue("Reste"); live.remaining = value; facts.push(box);
+      }
+      for (const [key, label] of [["distance", "Distance"], ["speed", "Vitesse"], ["cadence", "Cadence"]]) {
+        const [box, value] = liveValue(label); live[key] = value; facts.push(box);
+      }
+      children.push(el("div", { class: "facts live" }, ...facts));
+    }
+    const buttons = [];
+    if (bike.status === "running" && !inRace) {
+      const extend = el("button", {
+        onclick: () => act(extend, () => api("POST", `/api/relays/${bike.relay_id}/extend`, { seconds: 60 })),
+      }, "+1 min");
+      buttons.push(extend);
+    }
+    const stop = el("button", {
+      class: "danger",
+      onclick: () => act(stop, () => api("POST", `/api/relays/${bike.relay_id}/stop`)),
+    }, bike.status === "assigned" ? "Annuler" : "Arrêter");
+    buttons.push(stop);
+    children.push(el("div", { class: "row" }, ...buttons));
+  }
+  const card = el("article", { class: `bike-card bike-${bike.number}` }, ...children);
+  card.style.borderColor = `var(--bike-${bike.number})`;
+  return { card, live, select };
+}
+
+const renderBikeStructure = onChange(() => {
+  const inRace = raceBikes();
+  const people = candidates();
+  // Keep a choice the operator was making on a free bike.
+  const chosen = new Map([...bikeCards].filter(([, b]) => b.select).map(([n, b]) => [n, b.select.value]));
+  bikeCards.clear();
+  bikeGrid.replaceChildren(...state.bikes.map((bike) => {
+    const built = buildBikeCard(bike, inRace.has(bike.number), people);
+    const previous = chosen.get(bike.number);
+    if (built.select && [...built.select.options].some((o) => o.value === previous)) built.select.value = previous;
+    bikeCards.set(bike.number, built);
+    return built.card;
+  }));
+});
+
+function renderBikeValues() {
+  for (const bike of state.bikes) {
+    const built = bikeCards.get(bike.number);
+    if (!built) continue;
+    const { live } = built;
+    if (live.remaining) {
+      live.remaining.textContent = formatClock(bike.remaining_s);
+      live.remaining.classList.toggle("warn", bike.remaining_s !== null && bike.remaining_s < 30);
+    }
+    if (live.distance) live.distance.textContent = formatDistance(bike.distance_m);
+    if (live.speed) live.speed.textContent = formatSpeed(bike.speed_kmh);
+    if (live.cadence) live.cadence.textContent = formatCadence(bike.cadence_rpm);
+  }
+}
+
+const bikesKey = () => [
+  state.bikes.map((b) => [b.number, b.status, b.relay_id, b.participant_id, b.name]),
+  [...raceBikes()],
+  state.bikes.some((b) => b.status === "free") ? candidates() : null,
+];
+stateRenderers.push(() => { renderBikeStructure(bikesKey()); renderBikeValues(); });
+listRenderers.push(() => { if (state) { renderBikeStructure(bikesKey()); renderBikeValues(); } });
+
 // --- Live connection ------------------------------------------------------
 
 function setConnected(connected) {
@@ -407,5 +526,6 @@ buildEventSection();
 buildSectionTitles();
 buildRegister();
 buildLists();
+$("bikes").append(bikeGrid);
 connectLive(onState, setConnected);
 setInterval(refreshLists, 5000);

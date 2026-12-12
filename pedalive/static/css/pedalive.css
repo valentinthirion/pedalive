@@ -80,3 +80,11 @@ button.small { min-height: 36px; padding: .2rem .6rem; font-size: .9rem; }
 .queue li, .people li { display: flex; gap: .5rem; align-items: center; padding: .3rem 0; border-bottom: 1px solid var(--border); }
 .people { list-style: none; max-height: 24rem; overflow-y: auto; }
 .empty { border: 0 !important; }
+
+.bikes { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+.bike-card { border: 3px solid var(--border); border-radius: .6rem; padding: .8rem; }
+.bike-head { display: flex; justify-content: space-between; align-items: center; }
+.bike-number { font-weight: 800; font-size: 1.1rem; }
+.rider { margin: .3rem 0; }
+.badge.race { background: #fff3e0; color: #e65100; }
+.warn { color: var(--danger); }
