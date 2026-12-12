@@ -13,3 +13,17 @@ def test_source_required_and_exclusive():
         parse_args([])
     with pytest.raises(SystemExit):
         parse_args(["--sim", "--port", "/dev/x"])
+
+
+def test_uvicorn_can_serve_websockets():
+    """The live pages need /ws: uvicorn answers 404 to it when no WebSocket library is installed.
+    FastAPI's TestClient does not go through uvicorn, so the API tests cannot see this."""
+    import uvicorn
+
+    from pedalive.app import create_app
+    from pedalive.db import connect
+    from pedalive.live import Live
+
+    config = uvicorn.Config(create_app(Live(connect(":memory:"))), ws="auto")
+    config.load()
+    assert config.ws_protocol_class is not None
