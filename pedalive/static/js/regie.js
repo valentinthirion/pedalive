@@ -617,6 +617,116 @@ stateRenderers.push(() => {
   renderRaceValues();
 });
 
+// --- Section: settings (built when opened, rebuilt after each save) ---------
+
+function ageInput(value, label) {
+  return el("input", { type: "number", min: 0, max: 120, size: 3, value: value ?? "", placeholder: "-",
+    "aria-label": label });
+}
+
+function optionalInt(input) {
+  return input.value === "" ? null : Number(input.value);
+}
+
+/** A save button that runs the action then rebuilds the settings. */
+function saveButton(label, action) {
+  const button = el("button", {
+    type: "button",
+    onclick: () => act(button, async () => { await action(); showNotice("Enregistré"); await buildSettings(); }),
+  }, label);
+  return button;
+}
+
+function eventSettings(event) {
+  const name = el("input", { class: "grow", value: event.name, "aria-label": "Nom" });
+  const date = el("input", { type: "date", value: event.date, "aria-label": "Date" });
+  const hours = el("input", { type: "number", min: 0, size: 3, value: Math.floor(event.duration_min / 60), "aria-label": "Heures" });
+  const minutes = el("input", { type: "number", min: 0, max: 59, size: 3, value: event.duration_min % 60, "aria-label": "Minutes" });
+  const goal = el("input", { inputmode: "decimal", size: 8, value: event.goal_km ?? "", placeholder: "aucun",
+    "aria-label": "Objectif" });
+  const relayMin = el("input", { inputmode: "decimal", size: 4, value: String(event.relay_duration_s / 60).replace(".", ","),
+    "aria-label": "Durée de relais" });
+  const save = saveButton("Enregistrer l'événement", async () => {
+    const goalKm = goal.value.trim() ? parseDecimal(goal.value) : null;
+    const relay = parseDecimal(relayMin.value);
+    if (Number.isNaN(goalKm) || Number.isNaN(relay)) throw new Error("Valeur invalide");
+    await api("PATCH", `/api/events/${event.id}`, {
+      name: name.value.trim(), date: date.value, goal_km: goalKm,
+      duration_min: Number(hours.value) * 60 + Number(minutes.value), relay_duration_s: Math.round(relay * 60),
+    });
+  });
+  return el("div", {}, el("h3", {}, "Événement actif"),
+    el("div", { class: "row" }, name, date),
+    el("div", { class: "row" }, "Durée", hours, "h", minutes, "min ·", "Relais", relayMin, "min ·",
+      "Objectif", goal, "km"),
+    el("div", { class: "row" }, save));
+}
+
+function categorySettings(categories) {
+  const rows = categories.map((c) => {
+    const name = el("input", { class: "grow", value: c.name, "aria-label": "Nom de la catégorie" });
+    const min = ageInput(c.min_age, "Âge minimum");
+    const max = ageInput(c.max_age, "Âge maximum");
+    const save = saveButton("Enregistrer", () => api("PATCH", `/api/categories/${c.id}`,
+      { name: name.value.trim(), min_age: optionalInt(min), max_age: optionalInt(max) }));
+    return el("div", { class: "row" }, name, "de", min, "à", max, "ans", save);
+  });
+  const newName = el("input", { class: "grow", placeholder: "Nouvelle catégorie", "aria-label": "Nouvelle catégorie" });
+  const newMin = ageInput(null, "Âge minimum");
+  const newMax = ageInput(null, "Âge maximum");
+  const add = saveButton("Ajouter", () => {
+    if (!newName.value.trim()) throw new Error("Nom obligatoire");
+    return api("POST", "/api/categories",
+      { name: newName.value.trim(), min_age: optionalInt(newMin), max_age: optionalInt(newMax) });
+  });
+  return el("div", {}, el("h3", {}, "Catégories (tranches d'âge, indicatives)"), ...rows,
+    el("div", { class: "row" }, newName, "de", newMin, "à", newMax, "ans", add));
+}
+
+function teamSettings(teams) {
+  const newName = el("input", { class: "grow", placeholder: "Nouvelle équipe", "aria-label": "Nouvelle équipe" });
+  const add = saveButton("Ajouter", () => {
+    if (!newName.value.trim()) throw new Error("Nom obligatoire");
+    return api("POST", "/api/teams", { name: newName.value.trim() });
+  });
+  return el("div", {}, el("h3", {}, "Équipes"),
+    el("p", {}, teams.length ? teams.map((t) => t.name).join(", ") : el("span", { class: "muted" }, "Aucune équipe.")),
+    el("div", { class: "row" }, newName, add));
+}
+
+function bikeSettings(bikes) {
+  return el("div", {}, el("h3", {}, "Vélos"), ...bikes.map((b) => {
+    const color = el("input", { type: "color", value: b.color, "aria-label": `Couleur du vélo ${b.number}` });
+    const rollout = el("input", { inputmode: "decimal", size: 5, value: String(b.rollout_m).replace(".", ","),
+      "aria-label": `Développement du vélo ${b.number}` });
+    const save = saveButton("Enregistrer", () => {
+      const value = parseDecimal(rollout.value);
+      if (Number.isNaN(value) || value <= 0) throw new Error("Développement invalide");
+      return api("PATCH", `/api/bikes/${b.number}`, { color: color.value, rollout_m: value });
+    });
+    return el("div", { class: "row" }, el("span", { class: "bike-number" }, `Vélo ${b.number}`), color,
+      "Développement", rollout, "m/tour", save);
+  }));
+}
+
+async function buildSettings() {
+  const body = $("settings-body");
+  try {
+    const bikes = await api("GET", "/api/bikes");
+    const parts = [];
+    if (state && state.event) {
+      const event = (await api("GET", "/api/events")).find((e) => e.id === state.event.id);
+      parts.push(eventSettings(event), categorySettings(lists.categories), teamSettings(lists.teams));
+    } else {
+      parts.push(el("p", { class: "hint" }, "Activez un événement pour régler ses catégories et ses équipes."));
+    }
+    parts.push(bikeSettings(bikes));
+    body.replaceChildren(...parts);
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
 // --- Live connection ------------------------------------------------------
 
 function setConnected(connected) {
@@ -647,5 +757,6 @@ buildRegister();
 buildLists();
 $("bikes").append(bikeGrid);
 buildRace();
+$("settings").addEventListener("toggle", () => { if ($("settings").open) buildSettings(); });
 connectLive(onState, setConnected);
 setInterval(refreshLists, 5000);

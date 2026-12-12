@@ -92,3 +92,6 @@ button.small { min-height: 36px; padding: .2rem .6rem; font-size: .9rem; }
 h3 { font-size: 1rem; margin: .4rem 0; }
 .race-form { border-top: 1px solid var(--border); margin-top: .6rem; padding-top: .4rem; }
 .race-entry progress { flex: 2 1 10rem; height: 1.2rem; }
+
+#settings-body > div { border-top: 1px solid var(--border); margin-top: .6rem; padding-top: .4rem; }
+input[type="color"] { width: 3.5rem; padding: .2rem; }

@@ -33,6 +33,12 @@ python -m pedalive.console --sim --developpements 6 6 5,5 4  # développement pa
 
 Format des données série : [docs/protocole-serie.md](docs/protocole-serie.md).
 
+## Régie
+
+Ouvrir http://127.0.0.1:8000/regie dans Google Chrome (`/` y redirige).
+
+Pour ouvrir la régie aussi sur un téléphone ou une tablette du même réseau : lancer le serveur avec `--host 0.0.0.0`, puis ouvrir `http://<adresse IP du Mac>:8000/regie` (adresse IP : Réglages Système > Réseau).
+
 ## Lancer le serveur
 
 ```bash
