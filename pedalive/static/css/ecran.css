@@ -21,6 +21,7 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; cursor: none; }
+[hidden] { display: none !important; }
 
 body.ecran {
   display: grid;
@@ -57,3 +58,27 @@ body.stale .live { opacity: .35; }
 }
 .welcome-title { font-size: 16vh; font-weight: 900; margin: 0; letter-spacing: .02em; }
 .welcome-sub { font-size: 4vh; color: var(--muted); margin: 1vh 0 0; }
+
+/* Banner */
+#banner { display: flex; align-items: center; gap: 3vh; background: var(--panel); border-radius: 1vh; padding: 1vh 2vh; }
+.event-name { font-size: 4vh; font-weight: 800; flex: 0 1 30%; }
+#banner .facts { display: flex; flex: 1; justify-content: space-around; gap: 2vh; }
+.fact { display: flex; flex-direction: column; align-items: center; }
+.fact-label { color: var(--muted); font-size: 2.2vh; text-transform: uppercase; letter-spacing: .08em; }
+.fact-value { font-size: 5.2vh; font-weight: 800; font-variant-numeric: tabular-nums; }
+.goal { width: 100%; height: .8vh; background: #2c3441; border-radius: .4vh; margin-top: .4vh; overflow: hidden; }
+.goal-fill { height: 100%; background: var(--text); width: 0; }
+
+/* Bike tiles */
+#tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.2vh; }
+.tile { background: var(--panel); border: .6vh solid var(--muted); border-radius: 1vh; padding: 1vh 1.4vh; min-width: 0; min-height: 17vh; }
+.tile-head { display: inline-flex; align-items: center; justify-content: center; width: 4.4vh; height: 4.4vh;
+  border-radius: 50%; float: right; }
+.tile-number { font-weight: 900; font-size: 2.8vh; color: #11151c; }
+.tile-name { font-size: 3.6vh; font-weight: 800; margin: 0 0 .6vh; }
+.tile-hint { font-size: 2.6vh; color: var(--muted); margin: 0; }
+.tile-facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: .6vh; }
+.tile-fact { display: flex; flex-direction: column; }
+.tile-fact strong { font-size: 3.6vh; font-variant-numeric: tabular-nums; }
+.tile-fact span { font-size: 1.9vh; }
+.warn { color: var(--danger); }
