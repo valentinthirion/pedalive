@@ -6,7 +6,8 @@ import {
   formatCadence, formatClock, formatDistance, formatEuros, formatKm, formatSpeed,
 } from "./format.js";
 import { buildPanels, panelAt } from "./panels.js";
-import { approach, lapPosition, stadiumPoint } from "./track.js";
+import { assignedLines } from "./tiles.js";
+import { approach, labelOnLeft, lapPosition, stadiumPoint } from "./track.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -97,8 +98,8 @@ function buildTile(bike, inRace) {
   if (bike.status === "free") {
     body = [el("p", { class: "tile-name muted" }, "Libre")];
   } else if (bike.status === "assigned") {
-    body = [el("p", { class: "tile-name ellipsis" }, `À toi, ${bike.name} !`),
-      el("p", { class: "tile-hint" }, "Pédale pour démarrer")];
+    const [title, hint] = assignedLines(bike.name, inRace);
+    body = [el("p", { class: "tile-name ellipsis" }, title), el("p", { class: "tile-hint" }, hint)];
   } else {
     body = [
       el("p", { class: "tile-name ellipsis" }, bike.name),
@@ -212,7 +213,7 @@ function drawRunner(bike, box, distance) {
   const spacing = box.height / 14;
   const { fraction, laps } = lapPosition(distance);
   const point = stadiumPoint(fraction, box, bike.number - 1);
-  const radius = spacing * 0.42;
+  const radius = spacing * 0.48;
   ctx.globalAlpha = !connected || bike.status === "assigned" ? 0.4 : 1;
   ctx.beginPath();
   ctx.arc(point.x, point.y, radius, 0, 2 * Math.PI);
@@ -222,19 +223,21 @@ function drawRunner(bike, box, distance) {
   ctx.strokeStyle = "#11151c";
   ctx.stroke();
   ctx.fillStyle = "#11151c";
-  ctx.font = `900 ${Math.round(radius * 1.2)}px system-ui, sans-serif`;
+  ctx.font = `900 ${Math.round(radius * 1.25)}px system-ui, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(String(bike.number), point.x, point.y + radius * 0.05);
 
   const label = shortName(bike.name ?? "") + (laps >= 1 ? ` · ${laps} tour${laps > 1 ? "s" : ""}` : "");
-  ctx.font = `700 ${Math.round(spacing * 0.5)}px system-ui, sans-serif`;
-  ctx.textAlign = "left";
+  ctx.font = `700 ${Math.round(spacing * 0.62)}px system-ui, sans-serif`;
+  const onLeft = labelOnLeft(point, box);
+  const labelX = point.x + (onLeft ? -1 : 1) * radius * 1.3;
+  ctx.textAlign = onLeft ? "right" : "left";
   ctx.lineWidth = spacing / 6;
   ctx.strokeStyle = "rgba(17, 21, 28, .85)";
-  ctx.strokeText(label, point.x + radius * 1.3, point.y);
+  ctx.strokeText(label, labelX, point.y);
   ctx.fillStyle = "#f3f5f8";
-  ctx.fillText(label, point.x + radius * 1.3, point.y);
+  ctx.fillText(label, labelX, point.y);
   ctx.globalAlpha = 1;
 }
 
@@ -309,7 +312,8 @@ function buildRace(race, phase) {
   if (phase === "finished") {
     const winner = race.entries.find((e) => e.bike_number === race.winner_bike);
     return [el("p", { class: "race-kind" }, title),
-      el("p", { class: "race-winner ellipsis" }, `Vainqueur : ${winner ? winner.name : `vélo ${race.winner_bike}`}`)];
+      el("p", { class: "race-winner" }, "Vainqueur"),
+      el("p", { class: "race-winner-name" }, winner ? winner.name : `Vélo ${race.winner_bike}`)];
   }
   const rows = race.entries.map((entry) => {
     const bar = el("div", { class: "race-fill" });

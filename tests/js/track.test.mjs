@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { LAP_M, approach, lapPosition, stadiumPoint } from "../../pedalive/static/js/track.js";
+import { LAP_M, approach, labelOnLeft, lapPosition, stadiumPoint } from "../../pedalive/static/js/track.js";
 
 const BOX = { x: 0, y: 0, width: 1000, height: 400 };
 
@@ -55,4 +55,10 @@ test("approach: smooth forward, jump on reset or big gap", () => {
   assert.equal(approach(300, 6, 0.016), 6);      // new relay: back to the start line, no sliding backwards
   assert.equal(approach(0, 250, 0.016), 250);    // gap over 100 m: jump
   assert.equal(approach(50, 50, 0.016), 50);
+});
+
+test("labels go left of the runner on the right half, right of it on the left half", () => {
+  const box = { x: 0, y: 0, width: 1000, height: 400 };
+  assert.equal(labelOnLeft(stadiumPoint(0.25, box, 3), box), true);   // right bend
+  assert.equal(labelOnLeft(stadiumPoint(0.75, box, 3), box), false);  // left bend
 });

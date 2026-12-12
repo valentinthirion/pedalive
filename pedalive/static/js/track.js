@@ -51,3 +51,8 @@ export function approach(shown, target, dt_s) {
   if (target < shown || target - shown > 100) return target;
   return shown + (target - shown) * (1 - Math.exp(-4 * dt_s));
 }
+
+/** Draw the name on the left of a runner on the right half of the track, so it stays on screen. */
+export function labelOnLeft(point, box) {
+  return point.x > box.x + box.width / 2;
+}
