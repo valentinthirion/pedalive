@@ -73,6 +73,13 @@ class RaceManager:
             if relay["race_id"] == race["id"]:
                 self.relays.start_now(relay["id"])
 
+    def cancel(self) -> None:
+        """Stop the race without a winner. Distance already ridden still counts."""
+        race = self._open_race()
+        if race is None:
+            raise ValueError("Aucune course en cours")
+        self._finish(race, None)
+
     def tick(self) -> None:
         race = self._open_race()
         if race is None or race["started_at"] is None:

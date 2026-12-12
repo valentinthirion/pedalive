@@ -67,6 +67,8 @@ class RelayManager:
         if self._riding(participant_id):
             raise ValueError("Déjà sur un vélo")
         race_id = self.reserved.get(bike_number)
+        if race_id is not None:
+            self._check_team_member(race_id, bike_number, participant_id)
         planned_s = 0 if race_id is not None else event["relay_duration_s"]
         relay_id = self.conn.execute(
             "INSERT INTO relays (event_id, participant_id, bike_number, assigned_at, planned_s, race_id)"
@@ -166,6 +168,14 @@ class RelayManager:
             if not waiting:
                 return
             self.assign(waiting[0]["participant_id"], number)
+
+    def _check_team_member(self, race_id: int, bike_number: int, participant_id: int) -> None:
+        entry = self.conn.execute(
+            "SELECT team_id FROM race_entries WHERE race_id = ? AND bike_number = ?",
+            (race_id, bike_number)).fetchone()
+        if entry is not None and entry["team_id"] is not None:
+            if store.get_participant(self.conn, participant_id)["team_id"] != entry["team_id"]:
+                raise ValueError("Ce participant n'est pas dans l'équipe de ce vélo")
 
     def _race_started(self, race_id: int) -> bool:
         row = self.conn.execute("SELECT started_at FROM races WHERE id = ?", (race_id,)).fetchone()

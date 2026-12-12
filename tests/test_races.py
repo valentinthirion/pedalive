@@ -95,3 +95,57 @@ def test_server_restart_keeps_bikes_reserved(conn, races, manager, make_particip
 
 def test_current_none_without_race(races):
     assert races.current() is None
+
+
+@pytest.fixture
+def two_teams(conn, event, make_participant):
+    from pedalive import store
+    a, b = store.create_team(conn, event, "A"), store.create_team(conn, event, "B")
+    members = {
+        "A1": make_participant("A1", a), "A2": make_participant("A2", a),
+        "B1": make_participant("B1", b),
+    }
+    return a, b, members
+
+
+def test_team_race_members_take_turns(races, manager, pico, two_teams):
+    a, b, m = two_teams
+    races.prepare("team", 120.0, [{"bike_number": 1, "team_id": a}, {"bike_number": 2, "team_id": b}])
+    assert manager.open_relays() == {}              # nobody assigned yet in a team race
+    manager.assign(m["A1"], 1); manager.assign(m["B1"], 2)
+    races.start()
+    pico.pedal(1, revs=10); pico.pedal(2, revs=15); manager.tick(); races.tick()
+    manager.stop(manager.open_relays()[1]["id"])
+    manager.assign(m["A2"], 1)
+    pico.pedal(1, revs=10); manager.tick(); races.tick()
+    race = races.current()
+    assert race["winner_bike"] == 1
+    assert [(e["name"], e["distance_m"]) for e in race["entries"]] == [("A", 120.0), ("B", 90.0)]
+
+
+def test_assign_non_member_in_team_race_rejected(races, manager, two_teams):
+    a, b, m = two_teams
+    races.prepare("team", 120.0, [{"bike_number": 1, "team_id": a}, {"bike_number": 2, "team_id": b}])
+    with pytest.raises(ValueError, match="pas dans l'équipe de ce vélo"):
+        manager.assign(m["B1"], 1)
+
+
+def test_cancel_releases_bikes_to_queue(races, manager, make_participant):
+    races.prepare("individual", *duel(make_participant))
+    races.cancel()
+    assert manager.open_relays() == {} and manager.reserved == {}
+    assert races.current()["winner_bike"] is None
+    waiting = make_participant("Hugo"); manager.enqueue(waiting); manager.tick()
+    assert manager.open_relays()[1]["participant_id"] == waiting
+
+
+def test_cancel_keeps_distance_already_ridden(races, manager, make_participant, pico, conn):
+    races.prepare("individual", *duel(make_participant, 600.0)); races.start()
+    pico.pedal(1, revs=5); manager.tick()
+    races.cancel()
+    assert conn.execute("SELECT SUM(distance_m) FROM relays").fetchone()[0] == 30.0
+
+
+def test_cancel_without_race(races):
+    with pytest.raises(ValueError, match="Aucune course"):
+        races.cancel()
