@@ -5,6 +5,7 @@ import { connectLive } from "./api.js";
 import {
   formatCadence, formatClock, formatDistance, formatEuros, formatKm, formatSpeed,
 } from "./format.js";
+import { approach, lapPosition, stadiumPoint } from "./track.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -137,6 +138,129 @@ stateRenderers.push(() => {
   renderTileValues();
 });
 
+// --- Animated track (decisions 2 and 3) ----------------------------------------
+
+const canvas = $("track");
+const ctx = canvas.getContext("2d");
+/** bike number -> { relayId, distance } as displayed (smoothed). */
+const shown = new Map();
+let lastFrame = null;
+
+function fitCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  const width = Math.round(canvas.clientWidth * dpr);
+  const height = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+}
+
+/** Track area: as wide as possible, never taller than wide. */
+function trackBox() {
+  const pad = Math.min(canvas.width, canvas.height) * 0.04;
+  const width = canvas.width - 2 * pad;
+  const height = Math.min(canvas.height - 2 * pad, width);
+  return { x: pad, y: (canvas.height - height) / 2, width, height };
+}
+
+/** Stadium outline of the given radius, centred like stadiumPoint's lanes. */
+function stadiumPath(box, radius) {
+  const cy = box.y + box.height / 2;
+  const leftCx = box.x + box.height / 2;
+  const rightCx = box.x + box.width - box.height / 2;
+  ctx.beginPath();
+  ctx.roundRect(leftCx - radius, cy - radius, rightCx - leftCx + 2 * radius, 2 * radius, radius);
+}
+
+function cssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function drawTrack(box) {
+  const spacing = box.height / 14;
+  const outer = box.height / 2;
+  ctx.fillStyle = cssVar("--grass");
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  stadiumPath(box, outer - 2 * spacing);
+  ctx.lineWidth = 4 * spacing;
+  ctx.strokeStyle = cssVar("--track");
+  ctx.stroke();
+  ctx.lineWidth = Math.max(1, spacing / 20);
+  ctx.strokeStyle = cssVar("--line");
+  for (let i = 0; i <= 4; i += 1) {
+    stadiumPath(box, outer - i * spacing);
+    ctx.stroke();
+  }
+  // Start line, middle of the bottom straight.
+  const x = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  ctx.lineWidth = spacing / 6;
+  ctx.beginPath();
+  ctx.moveTo(x, cy + outer - 4 * spacing);
+  ctx.lineTo(x, cy + outer);
+  ctx.stroke();
+}
+
+function shortName(name) {
+  return name.length > 14 ? `${name.slice(0, 13)}…` : name;
+}
+
+function drawRunner(bike, box, distance) {
+  const spacing = box.height / 14;
+  const { fraction, laps } = lapPosition(distance);
+  const point = stadiumPoint(fraction, box, bike.number - 1);
+  const radius = spacing * 0.42;
+  ctx.globalAlpha = !connected || bike.status === "assigned" ? 0.4 : 1;
+  ctx.beginPath();
+  ctx.arc(point.x, point.y, radius, 0, 2 * Math.PI);
+  ctx.fillStyle = bike.color;
+  ctx.fill();
+  ctx.lineWidth = spacing / 12;
+  ctx.strokeStyle = "#11151c";
+  ctx.stroke();
+  ctx.fillStyle = "#11151c";
+  ctx.font = `900 ${Math.round(radius * 1.2)}px system-ui, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(String(bike.number), point.x, point.y + radius * 0.05);
+
+  const label = shortName(bike.name ?? "") + (laps >= 1 ? ` · ${laps} tour${laps > 1 ? "s" : ""}` : "");
+  ctx.font = `700 ${Math.round(spacing * 0.5)}px system-ui, sans-serif`;
+  ctx.textAlign = "left";
+  ctx.lineWidth = spacing / 6;
+  ctx.strokeStyle = "rgba(17, 21, 28, .85)";
+  ctx.strokeText(label, point.x + radius * 1.3, point.y);
+  ctx.fillStyle = "#f3f5f8";
+  ctx.fillText(label, point.x + radius * 1.3, point.y);
+  ctx.globalAlpha = 1;
+}
+
+function frame(now) {
+  const dt = lastFrame === null ? 0 : Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (!canvas.hidden && state) {
+    fitCanvas();
+    const box = trackBox();
+    drawTrack(box);
+    for (const bike of state.bikes) {
+      if (bike.status === "free") {
+        shown.delete(bike.number);
+        continue;
+      }
+      let entry = shown.get(bike.number);
+      if (!entry || entry.relayId !== bike.relay_id) {
+        entry = { relayId: bike.relay_id, distance: 0 };
+        shown.set(bike.number, entry);
+      }
+      const target = bike.status === "running" ? bike.distance_m : 0;
+      entry.distance = approach(entry.distance, target, dt);
+      drawRunner(bike, box, entry.distance);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
 function setConnected(isConnected) {
   connected = isConnected;
   $("offline").hidden = isConnected || state === null;
@@ -153,3 +277,4 @@ function onState(newState) {
 
 buildBanner();
 connectLive(onState, setConnected);
+requestAnimationFrame(frame);

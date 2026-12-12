@@ -38,7 +38,7 @@ body.ecran {
 #side { grid-area: side; display: flex; flex-direction: column; gap: 1.2vh; min-height: 0; }
 #tiles { grid-area: tiles; }
 
-#track { width: 100%; height: 100%; display: block; }
+#track { width: 100%; height: 100%; display: block; border-radius: 1vh; }
 #race { position: absolute; inset: 0; }
 
 .box { background: var(--panel); border-radius: 1vh; padding: 1.2vh 1.6vh; }
