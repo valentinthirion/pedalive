@@ -97,6 +97,13 @@ class RelayManager:
         self._last_revs.pop(relay_id, None)
         self.conn.commit()
 
+    def start_now(self, relay_id: int) -> None:
+        """Start an assigned relay now (race start): only later revolutions count."""
+        relay = self._open_relay(relay_id)
+        self.conn.execute("UPDATE relays SET started_at = ? WHERE id = ?", (self.clock(), relay_id))
+        self.conn.commit()
+        self._last_revs[relay_id] = self.bikes[relay["bike_number"]].revs
+
     def open_relays(self) -> dict[int, dict]:
         rows = self.conn.execute(
             "SELECT r.*, p.name FROM relays r JOIN participants p ON p.id = r.participant_id"
@@ -130,6 +137,10 @@ class RelayManager:
         delta = bike.revs - last
         started_at = relay["started_at"]
         if started_at is None:
+            if relay["race_id"] is not None and not self._race_started(relay["race_id"]):
+                # Pedalling before the race start does not count.
+                self._last_revs[relay["id"]] = bike.revs
+                return
             if delta <= 0:
                 return
             started_at = now  # first pedal stroke: the relay starts, this revolution counts
@@ -155,6 +166,10 @@ class RelayManager:
             if not waiting:
                 return
             self.assign(waiting[0]["participant_id"], number)
+
+    def _race_started(self, race_id: int) -> bool:
+        row = self.conn.execute("SELECT started_at FROM races WHERE id = ?", (race_id,)).fetchone()
+        return row is not None and row[0] is not None
 
     def _open_relay(self, relay_id: int) -> dict:
         row = self.conn.execute(
