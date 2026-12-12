@@ -498,6 +498,125 @@ const bikesKey = () => [
 stateRenderers.push(() => { renderBikeStructure(bikesKey()); renderBikeValues(); });
 listRenderers.push(() => { if (state) { renderBikeStructure(bikesKey()); renderBikeValues(); } });
 
+// --- Section: race ---------------------------------------------------------------
+
+const raceStatus = el("div", { class: "race-status" });
+const raceForm = el("form", { class: "race-form" });
+const raceKind = { value: "individual" };
+const raceTarget = el("input", { type: "number", min: 1, step: 10, value: 500, size: 6, "aria-label": "Distance cible" });
+const raceSelects = [1, 2, 3, 4].map((n) => el("select", { class: "grow", "aria-label": `Vélo ${n}` }));
+const teamRaceHint = el("p", { class: "hint", hidden: true },
+  "Course par équipes : retirez de la file les membres des équipes engagées, sinon ils peuvent partir sur un "
+  + "vélo libre. Attribuez ensuite chaque coureur au vélo de son équipe depuis la carte du vélo.");
+/** bike number -> progress bar and its label, for the running race */
+const raceBars = new Map();
+
+function buildRace() {
+  const kinds = el("div", { class: "row choices", role: "radiogroup", "aria-label": "Type de course" },
+    ...[["individual", "Individuelle"], ["team", "Équipes"]].map(([value, label]) => el("button", {
+      type: "button", role: "radio", class: value === raceKind.value ? "choice selected" : "choice",
+      onclick: (e) => {
+        raceKind.value = value;
+        for (const b of e.target.parentElement.children) b.classList.toggle("selected", b === e.target);
+        teamRaceHint.hidden = value !== "team";
+        renderRaceSelects([lists.participants, lists.teams, raceKind.value]);
+      },
+    }, label)));
+  const prepare = el("button", { class: "primary", type: "submit" }, "Préparer la course");
+  raceForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const key = raceKind.value === "team" ? "team_id" : "participant_id";
+    const entries = raceSelects
+      .map((select, i) => ({ bike_number: i + 1, [key]: Number(select.value) }))
+      .filter((entry) => entry[key]);
+    const target = Number(raceTarget.value);
+    if (entries.length < 2) return showError("Choisissez au moins 2 coureurs");
+    act(prepare, async () => {
+      await api("POST", "/api/races", { kind: raceKind.value, target_m: target, entries });
+      for (const select of raceSelects) select.value = "";
+    });
+  });
+  raceForm.append(
+    el("h3", {}, "Préparer une course"),
+    kinds,
+    el("div", { class: "row" }, el("label", {}, "Distance cible ", raceTarget, " m")),
+    ...raceSelects.map((select, i) => el("div", { class: "row" },
+      el("span", { class: "bike-number", style: `color: var(--bike-${i + 1})` }, `Vélo ${i + 1}`), select)),
+    teamRaceHint,
+    el("div", { class: "row" }, prepare),
+  );
+  $("race").append(raceStatus, raceForm);
+}
+
+const renderRaceSelects = onChange(() => {
+  const options = raceKind.value === "team"
+    ? lists.teams.map((t) => [t.id, t.name])
+    : [...lists.participants].sort((a, b) => a.name.localeCompare(b.name, "fr")).map((p) => [p.id, p.name]);
+  for (const select of raceSelects) fillSelect(select, options, "- hors course -");
+});
+listRenderers.push(() => renderRaceSelects([lists.participants, lists.teams, raceKind.value]));
+
+function raceButton(label, cls, path, question) {
+  const button = el("button", {
+    class: cls,
+    onclick: () => {
+      if (question && !confirm(question)) return;
+      act(button, () => api("POST", path));
+    },
+  }, label);
+  return button;
+}
+
+const renderRaceStructure = onChange(() => {
+  const race = state.race;
+  raceBars.clear();
+  raceForm.hidden = Boolean(race && !race.ended_at);
+  if (!race) {
+    raceStatus.replaceChildren();
+    return;
+  }
+  const kind = race.kind === "team" ? "par équipes" : "individuelle";
+  const title = el("h3", {}, `Course ${kind} - ${formatDistance(race.target_m)}`);
+  if (race.ended_at) {
+    const winner = race.entries.find((e) => e.bike_number === race.winner_bike);
+    raceStatus.replaceChildren(title, el("p", { class: "big" },
+      winner ? `Vainqueur : ${winner.name} (vélo ${winner.bike_number})` : "Course annulée"));
+    return;
+  }
+  const rows = race.entries.map((entry) => {
+    const bar = el("progress", { max: race.target_m, value: 0 });
+    bar.style.accentColor = `var(--bike-${entry.bike_number})`;
+    const label = el("span", { class: "muted" });
+    raceBars.set(entry.bike_number, { bar, label });
+    return el("div", { class: "row race-entry" },
+      el("span", { class: "bike-number", style: `color: var(--bike-${entry.bike_number})` }, `Vélo ${entry.bike_number}`),
+      el("span", { class: "grow" }, entry.name), race.started_at ? bar : null, race.started_at ? label : null);
+  });
+  const buttons = race.started_at
+    ? [raceButton("Annuler la course", "danger", "/api/races/cancel", "Annuler la course en cours ?")]
+    : [raceButton("Départ !", "primary", "/api/races/start"),
+       raceButton("Annuler la course", "danger", "/api/races/cancel", "Annuler la course préparée ?")];
+  raceStatus.replaceChildren(title, el("p", { class: "muted" }, race.started_at ? "En cours" : "Prête, en attente du départ"),
+    ...rows, el("div", { class: "row" }, ...buttons));
+});
+
+function renderRaceValues() {
+  if (!state.race) return;
+  for (const entry of state.race.entries) {
+    const shown = raceBars.get(entry.bike_number);
+    if (!shown) continue;
+    shown.bar.value = Math.min(entry.distance_m, state.race.target_m);
+    shown.label.textContent = formatDistance(entry.distance_m);
+  }
+}
+
+stateRenderers.push(() => {
+  const race = state.race;
+  renderRaceStructure(race && [race.id, race.started_at, race.ended_at, race.winner_bike,
+    race.entries.map((e) => [e.bike_number, e.name])]);
+  renderRaceValues();
+});
+
 // --- Live connection ------------------------------------------------------
 
 function setConnected(connected) {
@@ -527,5 +646,6 @@ buildSectionTitles();
 buildRegister();
 buildLists();
 $("bikes").append(bikeGrid);
+buildRace();
 connectLive(onState, setConnected);
 setInterval(refreshLists, 5000);

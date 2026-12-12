@@ -88,3 +88,7 @@ button.small { min-height: 36px; padding: .2rem .6rem; font-size: .9rem; }
 .rider { margin: .3rem 0; }
 .badge.race { background: #fff3e0; color: #e65100; }
 .warn { color: var(--danger); }
+
+h3 { font-size: 1rem; margin: .4rem 0; }
+.race-form { border-top: 1px solid var(--border); margin-top: .6rem; padding-top: .4rem; }
+.race-entry progress { flex: 2 1 10rem; height: 1.2rem; }
