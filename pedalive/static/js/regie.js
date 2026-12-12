@@ -108,7 +108,8 @@ async function act(button, action) {
 const eventSelect = el("select", { class: "grow", "aria-label": "Événement" });
 const eventStatus = el("div", { class: "event-status" });
 const startButton = el("button", { class: "primary" }, "Démarrer l'événement");
-const donationsInput = el("input", { inputmode: "decimal", placeholder: "Dons (€)", size: 10 });
+const donationsInput = el("input", { inputmode: "decimal", placeholder: "Total des dons (€)", size: 14,
+  "aria-label": "Total des dons" });
 
 function buildEventSection() {
   const name = el("input", { class: "grow", placeholder: "Nom", required: true });
@@ -131,9 +132,10 @@ function buildEventSection() {
       if (!Number.isNaN(goalKm)) body.goal_km = goalKm;
       act(create, async () => {
         const { id } = await api("POST", "/api/events", body);
-        if (!state.event) await api("POST", `/api/events/${id}/activate`);
+        if (!(state && state.event)) await api("POST", `/api/events/${id}/activate`);
         showNotice(`Événement « ${body.name} » créé`);
-        form.reset();
+        name.value = "";  // keep date and durations for the next one
+        goal.value = "";
       });
     },
   },
@@ -155,16 +157,16 @@ function buildEventSection() {
       act(saveDonations, async () => {
         await api("PATCH", `/api/events/${state.event.id}`, { donations_eur: amount });
         donationsInput.value = "";
-        showNotice("Dons enregistrés");
+        showNotice("Total des dons enregistré");
       });
     },
-  }, "Enregistrer les dons");
+  }, "Enregistrer le total");
 
   $("event").append(
     el("h2", {}, "Événement"),
     el("div", { class: "row" }, eventSelect, activate),
     eventStatus,
-    el("div", { class: "row event-actions" }, startButton, donationsInput, saveDonations),
+    el("div", { class: "row event-actions", hidden: true }, startButton, donationsInput, saveDonations),
     el("details", {}, el("summary", {}, "Nouvel événement"), form),
   );
 }
@@ -264,11 +266,17 @@ function buildRegister() {
       if (!selectedCategory) return showError("Choisissez une catégorie");
       const body = { name, category_id: selectedCategory, enqueue: true };
       if (teamSelect.value) body.team_id = Number(teamSelect.value);
+      nameInput.value = "";  // free the field now: the next name can be typed while the request runs
+      nameInput.focus();
       act(submit, async () => {
-        await api("POST", "/api/participants", body);
-        nameInput.value = "";
+        try {
+          await api("POST", "/api/participants", body);
+        } catch (error) {
+          if (!nameInput.value) nameInput.value = name;  // give the name back to correct it
+          throw error;
+        }
         showNotice(`${name} inscrit et mis en file`);
-      }).then(() => nameInput.focus());
+      });
     },
   },
     el("div", { class: "row" }, nameInput),
@@ -500,7 +508,7 @@ listRenderers.push(() => { if (state) { renderBikeStructure(bikesKey()); renderB
 
 // --- Section: race ---------------------------------------------------------------
 
-const raceStatus = el("div", { class: "race-status" });
+const raceStatus = el("div", { class: "race-status live" });
 const raceForm = el("form", { class: "race-form" });
 const raceKind = { value: "individual" };
 const raceTarget = el("input", { type: "number", min: 1, step: 10, value: 500, size: 6, "aria-label": "Distance cible" });
@@ -519,6 +527,7 @@ function buildRace() {
         raceKind.value = value;
         for (const b of e.target.parentElement.children) b.classList.toggle("selected", b === e.target);
         teamRaceHint.hidden = value !== "team";
+        for (const select of raceSelects) select.value = "";  // ids mean other things now
         renderRaceSelects([lists.participants, lists.teams, raceKind.value]);
       },
     }, label)));
@@ -632,7 +641,12 @@ function optionalInt(input) {
 function saveButton(label, action) {
   const button = el("button", {
     type: "button",
-    onclick: () => act(button, async () => { await action(); showNotice("Enregistré"); await buildSettings(); }),
+    onclick: () => act(button, async () => {
+      await action();
+      showNotice("Enregistré");
+      await refreshLists();  // buildSettings reads lists.categories and lists.teams
+      await buildSettings();
+    }),
   }, label);
   return button;
 }
